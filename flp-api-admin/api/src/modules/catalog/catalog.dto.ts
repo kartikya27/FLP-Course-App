@@ -1,0 +1,51 @@
+import { z } from 'zod';
+
+export const courseCardSchema = z.object({
+  id: z.uuid(),
+  slug: z.string(),
+  title: z.string(),
+  shortDescription: z.string(),
+  thumbnailUrl: z.string().nullable(),
+  instructorName: z.string(),
+  pricePaise: z.number().int(),
+  validityDays: z.number().int().nullable(),
+  category: z.object({ name: z.string(), slug: z.string() }).nullable(),
+  lessonCount: z.number().int(),
+  totalDurationSeconds: z.number().int(),
+  isEnrolled: z.boolean(),
+});
+export type CourseCard = z.infer<typeof courseCardSchema>;
+
+export const progressSchema = z.object({ completedLessons: z.number().int(), totalLessons: z.number().int() });
+
+export const courseDetailSchema = courseCardSchema.extend({
+  description: z.string(),
+  expiresAt: z.date().nullable(),
+  progress: progressSchema.nullable(),
+  sections: z.array(
+    z.object({
+      id: z.uuid(),
+      title: z.string(),
+      lessons: z.array(
+        z.object({
+          id: z.uuid(),
+          title: z.string(),
+          type: z.enum(['video', 'pdf', 'text']),
+          durationSeconds: z.number().int().nullable(),
+          isFreePreview: z.boolean(),
+          isLocked: z.boolean(),
+          isCompleted: z.boolean(),
+        }),
+      ),
+    }),
+  ),
+  liveClasses: z.array(
+    z.object({
+      id: z.uuid(),
+      title: z.string(),
+      startsAt: z.date(),
+      durationMinutes: z.number().int(),
+      status: z.enum(['scheduled', 'live', 'ended', 'cancelled']),
+    }),
+  ),
+});

@@ -40,3 +40,20 @@ npm run db:migrate -w api    # applies migrations to DATABASE_URL (Supabase)
 ```
 
 API tests start their own throwaway Postgres 17 (`embedded-postgres`) — nothing to install.
+
+## Sample data and demo login (local and demo servers)
+
+```bash
+npm run seed:demo -w api     # 5 courses (1 free), lessons, 5 live classes; safe to re-run
+```
+
+In `api/.env`, set `DEMO_OTP_CODE=123456` and a `DEMO_AUTH_SECRET` (`openssl rand -hex 32`).
+Any Indian mobile number then logs in to the app with that code — no SMS. The API refuses to
+start if this is set together with `APP_ENV=production`.
+
+## Payments (Razorpay test mode)
+
+Put your test keys (`rzp_test_…`) in `api/.env` as `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`.
+For a deployed server, add a webhook in the Razorpay dashboard pointing at
+`https://<api-host>/v1/webhooks/razorpay` (events `payment.captured`, `payment.failed`) and set
+`RAZORPAY_WEBHOOK_SECRET`. On start-up the API logs which services are on.

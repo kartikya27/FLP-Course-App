@@ -1,0 +1,138 @@
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import type { Db } from '../../db/client.js';
+import { liveClasses } from '../../db/schema/index.js';
+import { AppError } from '../../lib/errors.js';
+import { activeCourseEnrollment, enrolledCourseIds } from '../access/access.repo.js';
+import { courseCardSchema, courseDetailSchema } from './catalog.dto.js';
+import {
+  completedLessonIds,
+  findPublishedCourse,
+  getCurriculum,
+  listCategories,
+  listPublishedCourses,
+  toCourseCard,
+} from './catalog.repo.js';
+
+const PAGE_SIZE = 20;
+
+export const catalogRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db }) => {
+  app.get(
+    '/v1/categories',
+    {
+      onRequest: app.authenticate,
+      schema: {
+        response: { 200: z.array(z.object({ id: z.uuid(), name: z.string(), slug: z.string() })) },
+      },
+    },
+    async () => listCategories(db),
+  );
+
+  app.get(
+    '/v1/courses',
+    {
+      onRequest: app.authenticate,
+      schema: {
+        querystring: z.object({
+          category: z.string().max(100).optional(),
+          search: z.string().trim().max(100).optional(),
+          page: z.coerce.number().int().min(1).max(1000).default(1),
+        }),
+        response: {
+          200: z.object({
+            items: z.array(courseCardSchema),
+            page: z.number().int(),
+            pageSize: z.number().int(),
+            total: z.number().int(),
+          }),
+        },
+      },
+    },
+    async (request) => {
+      const { category, search, page } = request.query;
+      const { rows, total } = await listPublishedCourses(db, {
+        categorySlug: category || undefined,
+        search: search || undefined,
+        page,
+        pageSize: PAGE_SIZE,
+      });
+      const enrolled = await enrolledCourseIds(
+        db,
+        request.profile.id,
+        rows.map((r) => r.course.id),
+      );
+      return {
+        items: rows.map((r) => toCourseCard(r, enrolled.has(r.course.id))),
+        page,
+        pageSize: PAGE_SIZE,
+        total,
+      };
+    },
+  );
+
+  app.get(
+    '/v1/courses/:slug',
+    {
+      onRequest: app.authenticate,
+      schema: {
+        params: z.object({ slug: z.string().max(200) }),
+        response: { 200: courseDetailSchema },
+      },
+    },
+    async (request) => {
+      const row = await findPublishedCourse(db, request.params.slug);
+      if (!row) throw new AppError(404, 'COURSE_NOT_FOUND', 'This course is not available');
+      const course = row.course;
+
+      const enrollment = await activeCourseEnrollment(db, request.profile.id, course.id);
+      const unlocked = Boolean(enrollment) || request.profile.role === 'admin';
+      const sections = await getCurriculum(db, course.id);
+      const allLessons = sections.flatMap((s) => s.lessons);
+      const completed = enrollment
+        ? await completedLessonIds(db, request.profile.id, allLessons.map((l) => l.id))
+        : new Set<string>();
+
+      const upcoming = await db
+        .select()
+        .from(liveClasses)
+        .where(
+          and(
+            eq(liveClasses.courseId, course.id),
+            inArray(liveClasses.status, ['scheduled', 'live']),
+            sql`${liveClasses.startsAt} + make_interval(mins => ${liveClasses.durationMinutes} + 30) > now()`,
+          ),
+        )
+        .orderBy(asc(liveClasses.startsAt));
+
+      return {
+        ...toCourseCard(row, Boolean(enrollment)),
+        description: course.description,
+        expiresAt: enrollment?.expiresAt ?? null,
+        progress: enrollment
+          ? { completedLessons: completed.size, totalLessons: allLessons.length }
+          : null,
+        sections: sections.map((s) => ({
+          id: s.id,
+          title: s.title,
+          lessons: s.lessons.map((l) => ({
+            id: l.id,
+            title: l.title,
+            type: l.type,
+            durationSeconds: l.durationSeconds,
+            isFreePreview: l.isFreePreview,
+            isLocked: !unlocked && !l.isFreePreview,
+            isCompleted: completed.has(l.id),
+          })),
+        })),
+        liveClasses: upcoming.map((c) => ({
+          id: c.id,
+          title: c.title,
+          startsAt: c.startsAt,
+          durationMinutes: c.durationMinutes,
+          status: c.status,
+        })),
+      };
+    },
+  );
+};

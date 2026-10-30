@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { createDb, type Db } from '../../src/db/client.js';
@@ -12,11 +13,11 @@ export function createTestDb(): Db {
 export async function prepareTestDb(db: Db): Promise<void> {
   await db.execute(sql`create schema if not exists auth`);
   await db.execute(sql`create table if not exists auth.users (id uuid primary key)`);
-  await migrate(db, { migrationsFolder: 'drizzle' });
+  await migrate(db, { migrationsFolder: fileURLToPath(new URL('../../drizzle', import.meta.url)) });
 }
 
 export async function resetDb(db: Db): Promise<void> {
-  await db.execute(sql`truncate table auth.users cascade`);
+  await db.execute(sql`truncate table auth.users, categories, courses, live_classes cascade`);
 }
 
 export async function createAuthUser(db: Db, id: string = randomUUID()): Promise<string> {

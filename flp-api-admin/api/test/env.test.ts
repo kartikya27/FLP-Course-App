@@ -29,4 +29,33 @@ describe('loadEnv', () => {
 
     expect(env.SUPABASE_SERVICE_ROLE_KEY).toBeUndefined();
   });
+
+  describe('demo OTP', () => {
+    const demo = { DEMO_OTP_CODE: '123456', DEMO_AUTH_SECRET: 'x'.repeat(32) };
+
+    it('is allowed outside production', () => {
+      expect(loadEnv({ ...required, ...demo, APP_ENV: 'staging' }).DEMO_OTP_CODE).toBe('123456');
+    });
+
+    it('refuses to start in production', () => {
+      expect(() => loadEnv({ ...required, ...demo, APP_ENV: 'production' })).toThrow(
+        /DEMO_OTP_CODE must not be set when APP_ENV=production/,
+      );
+    });
+
+    it('needs a long DEMO_AUTH_SECRET', () => {
+      expect(() => loadEnv({ ...required, DEMO_OTP_CODE: '123456' })).toThrow(/DEMO_AUTH_SECRET/);
+      expect(() =>
+        loadEnv({ ...required, DEMO_OTP_CODE: '123456', DEMO_AUTH_SECRET: 'short' }),
+      ).toThrow(/DEMO_AUTH_SECRET/);
+    });
+
+    it('must be six digits', () => {
+      expect(() => loadEnv({ ...required, ...demo, DEMO_OTP_CODE: '12ab' })).toThrow(/DEMO_OTP_CODE/);
+    });
+
+    it('is off when blank', () => {
+      expect(loadEnv({ ...required, DEMO_OTP_CODE: '', DEMO_AUTH_SECRET: '' }).DEMO_OTP_CODE).toBeUndefined();
+    });
+  });
 });
