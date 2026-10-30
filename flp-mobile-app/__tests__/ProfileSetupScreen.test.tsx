@@ -15,7 +15,6 @@ describe('ProfileSetupScreen', () => {
     useSession.setState({
       status: 'needsProfile',
       profile: makeProfile({ fullName: null }),
-      devSession: false,
     });
   });
 
@@ -54,21 +53,4 @@ describe('ProfileSetupScreen', () => {
     });
   });
 
-  it('saves on the device during a development login, without the API', async () => {
-    useSession.setState({
-      status: 'needsProfile',
-      devSession: true,
-      profile: makeProfile({ fullName: null }),
-    });
-    await render(<ProfileSetupScreen />);
-
-    await fireEvent.changeText(screen.getByLabelText('Full name'), 'Asha Verma');
-    await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
-
-    expect(apiFetchMock).not.toHaveBeenCalled();
-    expect(useSession.getState()).toMatchObject({
-      status: 'ready',
-      profile: { fullName: 'Asha Verma' },
-    });
-  });
 });

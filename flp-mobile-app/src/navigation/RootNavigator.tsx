@@ -2,15 +2,64 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { BlockedScreen } from '../screens/BlockedScreen';
 import { UnavailableScreen } from '../screens/UnavailableScreen';
+import { EditProfileScreen } from '../screens/account/EditProfileScreen';
+import { OrdersScreen } from '../screens/account/OrdersScreen';
 import { OtpScreen } from '../screens/auth/OtpScreen';
 import { PhoneScreen } from '../screens/auth/PhoneScreen';
 import { ProfileSetupScreen } from '../screens/auth/ProfileSetupScreen';
+import { CheckoutScreen } from '../screens/checkout/CheckoutScreen';
+import { PaymentSuccessScreen } from '../screens/checkout/PaymentSuccessScreen';
+import { CourseDetailScreen } from '../screens/courses/CourseDetailScreen';
+import { CoursesScreen } from '../screens/courses/CoursesScreen';
+import { AskDoubtScreen } from '../screens/doubts/AskDoubtScreen';
+import { CourseDoubtsScreen } from '../screens/doubts/CourseDoubtsScreen';
+import { DoubtScreen } from '../screens/doubts/DoubtScreen';
+import { CoursePlayerScreen } from '../screens/learning/CoursePlayerScreen';
+import { LessonScreen } from '../screens/learning/LessonScreen';
+import { LiveClassScreen } from '../screens/live/LiveClassScreen';
 import { useSession } from '../state/session';
 import { colors } from '../ui/theme';
 import { MainTabs } from './MainTabs';
-import type { AuthStackParamList } from './types';
+import type { AppStackParamList, AuthStackParamList } from './types';
 
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
+const AppStack = createNativeStackNavigator<AppStackParamList>();
+
+function AppNavigator() {
+  return (
+    <AppStack.Navigator
+      screenOptions={{
+        headerShadowVisible: false,
+        headerTintColor: colors.text,
+        headerTitleStyle: { fontWeight: '700' },
+        headerBackButtonDisplayMode: 'minimal',
+        contentStyle: { backgroundColor: colors.background },
+      }}
+    >
+      <AppStack.Screen name="Tabs" component={MainTabs} options={{ headerShown: false }} />
+      <AppStack.Screen name="Courses" component={CoursesScreen} options={{ title: 'All courses' }} />
+      <AppStack.Screen name="CourseDetail" component={CourseDetailScreen} options={{ title: '' }} />
+      <AppStack.Screen name="Checkout" component={CheckoutScreen} options={{ title: 'Checkout' }} />
+      <AppStack.Screen
+        name="PaymentSuccess"
+        component={PaymentSuccessScreen}
+        options={{ headerShown: false, gestureEnabled: false }}
+      />
+      <AppStack.Screen name="CoursePlayer" component={CoursePlayerScreen} options={{ title: '' }} />
+      <AppStack.Screen name="Lesson" component={LessonScreen} options={{ title: '' }} />
+      <AppStack.Screen name="LiveClass" component={LiveClassScreen} options={{ title: 'Live class' }} />
+      <AppStack.Screen name="CourseDoubts" component={CourseDoubtsScreen} options={{ title: 'Course Q&A' }} />
+      <AppStack.Screen name="Doubt" component={DoubtScreen} options={{ title: 'Doubt' }} />
+      <AppStack.Screen
+        name="AskDoubt"
+        component={AskDoubtScreen}
+        options={{ title: 'Ask a doubt', presentation: 'modal' }}
+      />
+      <AppStack.Screen name="EditProfile" component={EditProfileScreen} options={{ title: 'Edit profile' }} />
+      <AppStack.Screen name="Orders" component={OrdersScreen} options={{ title: 'Purchase history' }} />
+    </AppStack.Navigator>
+  );
+}
 
 export function RootNavigator() {
   const status = useSession(s => s.status);
@@ -33,10 +82,10 @@ export function RootNavigator() {
       return <ProfileSetupScreen />;
     case 'blocked':
       return <BlockedScreen />;
-    case 'ready':
-      return <MainTabs />;
     case 'unavailable':
       return <UnavailableScreen />;
+    case 'ready':
+      return <AppNavigator />;
   }
 }
 

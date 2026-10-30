@@ -1,10 +1,10 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useState } from 'react';
 import { Text } from 'react-native';
-import { isDevStudentPhone } from '../../dev/devAuth';
 import { normalizeIndianPhone } from '../../lib/phone';
 import { supabase } from '../../lib/supabase';
 import type { AuthStackParamList } from '../../navigation/types';
+import { useSession } from '../../state/session';
 import { Button } from '../../ui/Button';
 import { Screen } from '../../ui/Screen';
 import { TextField } from '../../ui/TextField';
@@ -13,6 +13,7 @@ import { typography } from '../../ui/theme';
 type Props = NativeStackScreenProps<AuthStackParamList, 'Phone'>;
 
 export function PhoneScreen({ navigation }: Props) {
+  const demoOtp = useSession(state => state.demoOtp);
   const [input, setInput] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -24,7 +25,7 @@ export function PhoneScreen({ navigation }: Props) {
       return;
     }
     setError(null);
-    if (isDevStudentPhone(phone)) {
+    if (demoOtp) {
       navigation.navigate('Otp', { phone });
       return;
     }

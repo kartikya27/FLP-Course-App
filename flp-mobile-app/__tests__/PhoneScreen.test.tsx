@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import Config from 'react-native-config';
 import { supabase } from '../src/lib/supabase';
 import { PhoneScreen } from '../src/screens/auth/PhoneScreen';
+import { useSession } from '../src/state/session';
 
 jest.mock('../src/lib/supabase', () => ({
   supabase: { auth: { signInWithOtp: jest.fn() } },
@@ -22,6 +22,7 @@ describe('PhoneScreen', () => {
   beforeEach(() => {
     signInWithOtp.mockReset();
     navigate.mockReset();
+    useSession.setState({ demoOtp: false });
   });
 
   it('rejects an invalid number without calling Supabase', async () => {
@@ -58,21 +59,14 @@ describe('PhoneScreen', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('skips the SMS for the development student number', async () => {
-    const config = Config as Record<string, string | undefined>;
-    config.DEV_AUTH = 'true';
-    config.DEV_STUDENT_PHONE = '9876543210';
-    try {
-      await renderPhone();
+  it('skips the SMS when the API offers demo OTP login', async () => {
+    useSession.setState({ demoOtp: true });
+    await renderPhone();
 
-      await fireEvent.changeText(screen.getByLabelText('Mobile number'), '9876543210');
-      await fireEvent.press(screen.getByRole('button', { name: 'Send OTP' }));
+    await fireEvent.changeText(screen.getByLabelText('Mobile number'), '9876543210');
+    await fireEvent.press(screen.getByRole('button', { name: 'Send OTP' }));
 
-      expect(navigate).toHaveBeenCalledWith('Otp', { phone: '+919876543210' });
-      expect(signInWithOtp).not.toHaveBeenCalled();
-    } finally {
-      delete config.DEV_AUTH;
-      delete config.DEV_STUDENT_PHONE;
-    }
+    expect(navigate).toHaveBeenCalledWith('Otp', { phone: '+919876543210' });
+    expect(signInWithOtp).not.toHaveBeenCalled();
   });
 });

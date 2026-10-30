@@ -1,6 +1,6 @@
 import { env } from '../config/env';
 import { ApiError } from './api-error';
-import { supabase } from './supabase';
+import { getAccessToken } from './auth-token';
 
 export { ApiError };
 
@@ -17,9 +17,9 @@ export interface ProfileDto {
 }
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const { data } = await supabase.auth.getSession();
+  const token = await getAccessToken();
   const headers = new Headers(init.headers);
-  if (data.session) headers.set('Authorization', `Bearer ${data.session.access_token}`);
+  if (token) headers.set('Authorization', `Bearer ${token}`);
   if (typeof init.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }

@@ -1,11 +1,11 @@
 import { AppState } from 'react-native';
 import { create } from 'zustand';
-import { devStudentProfile } from '../dev/devAuth';
 import { apiFetch, type ProfileDto } from '../lib/api';
 import { ApiError } from '../lib/api-error';
+import { clearDemoToken, hasDemoToken, setDemoToken } from '../lib/auth-token';
 import { supabase } from '../lib/supabase';
 
-// unavailable: signed in to Supabase, but the FLP API could not be reached. The session is kept.
+// unavailable: signed in, but the FLP API could not be reached. The session is kept.
 export type SessionStatus =
   | 'loading'
   | 'signedOut'
@@ -14,12 +14,19 @@ export type SessionStatus =
   | 'ready'
   | 'unavailable';
 
+interface DemoLoginResponse {
+  accessToken: string;
+  profile: ProfileDto;
+}
+
 interface SessionState {
   status: SessionStatus;
   profile: ProfileDto | null;
-  // A development login (see src/dev/devAuth.ts): the profile lives on the device only.
-  devSession: boolean;
-  startDevSession(phone: string): void;
+  // The API offers demo OTP login (spec FR-A8): no SMS, a fixed code.
+  demoOtp: boolean;
+  loadAuthOptions(): Promise<void>;
+  // Throws ApiError (e.g. INVALID_OTP) so the OTP screen can show the API's message.
+  demoLogin(phone: string, code: string): Promise<void>;
   // Never throws: failures end in 'signedOut' (session rejected) or 'unavailable' (anything else).
   refreshProfile(): Promise<void>;
   setProfile(profile: ProfileDto): void;
@@ -32,18 +39,33 @@ function statusFor(profile: ProfileDto): SessionStatus {
   return 'ready';
 }
 
-export const useSession = create<SessionState>()((set, get) => ({
+export const useSession = create<SessionState>()(set => ({
   status: 'loading',
   profile: null,
-  devSession: false,
-  startDevSession: phone =>
-    set({ devSession: true, profile: devStudentProfile(phone), status: 'needsProfile' }),
+  demoOtp: false,
+  loadAuthOptions: async () => {
+    try {
+      const options = await apiFetch<{ demoOtp?: boolean }>('/v1/auth/options');
+      set({ demoOtp: Boolean(options?.demoOtp) });
+    } catch {
+      set({ demoOtp: false });
+    }
+  },
+  demoLogin: async (phone, code) => {
+    const result = await apiFetch<DemoLoginResponse>('/v1/auth/demo-otp', {
+      method: 'POST',
+      body: JSON.stringify({ phone, code }),
+    });
+    setDemoToken(result.accessToken);
+    set({ profile: result.profile, status: statusFor(result.profile) });
+  },
   refreshProfile: async () => {
     try {
       const profile = await apiFetch<ProfileDto>('/v1/me');
       set({ profile, status: statusFor(profile) });
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
+        clearDemoToken();
         set({ profile: null, status: 'signedOut' });
         await supabase.auth.signOut().catch(() => {});
         return;
@@ -53,24 +75,23 @@ export const useSession = create<SessionState>()((set, get) => ({
   },
   setProfile: profile => set({ profile, status: statusFor(profile) }),
   signOut: async () => {
-    if (get().devSession) {
-      set({ devSession: false, profile: null, status: 'signedOut' });
-      return;
-    }
-    await supabase.auth.signOut();
+    clearDemoToken();
+    await supabase.auth.signOut().catch(() => {});
     set({ profile: null, status: 'signedOut' });
   },
 }));
 
-// Follows the stored Supabase session on app start and on sign-out, and retries a failed
-// profile load when the app returns to the foreground.
+// Follows the stored login (Supabase session or demo token) on app start and on sign-out, and
+// retries a failed profile load when the app returns to the foreground.
 // Sign-in is handled by the OTP screen, which loads the profile itself.
 export function startSessionListener(): () => void {
+  useSession.getState().loadAuthOptions();
+
   const { data } = supabase.auth.onAuthStateChange((event, session) => {
     if (event !== 'INITIAL_SESSION' && event !== 'SIGNED_OUT') return;
     // supabase-js can deadlock if another auth call runs inside this callback, so defer it.
     setTimeout(() => {
-      if (!session) {
+      if (!session && !hasDemoToken()) {
         useSession.setState({ status: 'signedOut', profile: null });
         return;
       }

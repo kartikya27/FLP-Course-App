@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import Config from 'react-native-config';
 import { supabase } from '../src/lib/supabase';
+import { apiFetch } from '../src/lib/api';
+import { ApiError } from '../src/lib/api-error';
+import { getAccessToken } from '../src/lib/auth-token';
 import { OtpScreen } from '../src/screens/auth/OtpScreen';
 import { useSession } from '../src/state/session';
 
@@ -8,6 +10,7 @@ jest.mock('../src/lib/supabase', () => ({
   supabase: { auth: { signInWithOtp: jest.fn(), verifyOtp: jest.fn() } },
 }));
 jest.mock('../src/lib/api', () => ({ apiFetch: jest.fn() }));
+const apiFetchMock = apiFetch as jest.Mock;
 
 const auth = supabase.auth as unknown as { signInWithOtp: jest.Mock; verifyOtp: jest.Mock };
 const PHONE = '+919876543210';
@@ -28,7 +31,7 @@ describe('OtpScreen', () => {
     auth.signInWithOtp.mockReset().mockResolvedValue({ data: {}, error: null });
     auth.verifyOtp.mockReset();
     refreshProfile.mockReset().mockResolvedValue(undefined);
-    useSession.setState({ refreshProfile });
+    useSession.setState({ refreshProfile, demoOtp: false });
   });
 
   afterEach(() => {
@@ -94,33 +97,43 @@ describe('OtpScreen', () => {
     expect(refreshProfile).not.toHaveBeenCalled();
   });
 
-  describe('development student number', () => {
-    const config = Config as Record<string, string | undefined>;
-
+  describe('demo OTP login', () => {
     beforeEach(() => {
-      config.DEV_AUTH = 'true';
-      config.DEV_STUDENT_PHONE = '9876543210';
-      useSession.setState({ status: 'signedOut', profile: null, devSession: false });
+      apiFetchMock.mockReset();
+      useSession.setState({ status: 'signedOut', profile: null, demoOtp: true });
     });
 
-    afterEach(() => {
-      delete config.DEV_AUTH;
-      delete config.DEV_STUDENT_PHONE;
-    });
-
-    it('accepts any 6-digit code without Supabase and asks for a name next', async () => {
+    it('logs in through the API with the code, stores the token, and asks for a name next', async () => {
+      apiFetchMock.mockResolvedValue({
+        accessToken: 'demo-token-1',
+        tokenType: 'bearer',
+        expiresIn: 2592000,
+        profile: { id: 'u1', role: 'student', fullName: null, phone: PHONE, email: null, status: 'active' },
+      });
       await renderOtp();
-      expect(screen.getByText('Dev login: any 6-digit code works.')).toBeOnTheScreen();
+      expect(screen.getByText('Demo mode: no SMS is sent.')).toBeOnTheScreen();
 
-      await fireEvent.changeText(screen.getByLabelText('OTP code'), '111222');
+      await fireEvent.changeText(screen.getByLabelText('OTP code'), '123456');
       await fireEvent.press(screen.getByRole('button', { name: 'Verify' }));
 
-      expect(auth.verifyOtp).not.toHaveBeenCalled();
-      expect(useSession.getState()).toMatchObject({
-        status: 'needsProfile',
-        devSession: true,
-        profile: { phone: PHONE, role: 'student' },
+      await waitFor(() => expect(useSession.getState().status).toBe('needsProfile'));
+      expect(apiFetchMock).toHaveBeenCalledWith('/v1/auth/demo-otp', {
+        method: 'POST',
+        body: JSON.stringify({ phone: PHONE, code: '123456' }),
       });
+      expect(auth.verifyOtp).not.toHaveBeenCalled();
+      expect(await getAccessToken()).toBe('demo-token-1');
+    });
+
+    it('shows the API message for a wrong code', async () => {
+      apiFetchMock.mockRejectedValue(new ApiError(401, 'INVALID_OTP', 'Wrong code. Please try again.'));
+      await renderOtp();
+
+      await fireEvent.changeText(screen.getByLabelText('OTP code'), '000000');
+      await fireEvent.press(screen.getByRole('button', { name: 'Verify' }));
+
+      expect(await screen.findByText('Wrong code. Please try again.')).toBeOnTheScreen();
+      expect(useSession.getState().status).toBe('signedOut');
     });
 
     it('resending does not send an SMS', async () => {

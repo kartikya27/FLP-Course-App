@@ -1,0 +1,189 @@
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
+import { apiFetch, type ProfileDto } from '../lib/api';
+import { useSession } from '../state/session';
+import type {
+  Category,
+  CourseDetail,
+  CoursePage,
+  CreateOrderResult,
+  DoubtDetail,
+  DoubtItem,
+  DoubtReply,
+  JoinInfo,
+  LessonDetail,
+  LiveClass,
+  MyCourse,
+  Order,
+  Playback,
+  VerifyResult,
+} from './types';
+
+export const queryKeys = {
+  categories: ['categories'] as const,
+  courses: (filters: { category?: string; search?: string }) => ['courses', filters] as const,
+  course: (slug: string) => ['course', slug] as const,
+  myCourses: ['my-courses'] as const,
+  lesson: (id: string) => ['lesson', id] as const,
+  playback: (id: string) => ['playback', id] as const,
+  liveClasses: (scope: 'upcoming' | 'past') => ['live-classes', scope] as const,
+  liveClass: (id: string) => ['live-class', id] as const,
+  myOrders: ['my-orders'] as const,
+  doubts: (courseId: string, filter: 'all' | 'mine') => ['doubts', courseId, filter] as const,
+  doubt: (id: string) => ['doubt', id] as const,
+};
+
+const post = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body) });
+
+export function useCategories() {
+  return useQuery({ queryKey: queryKeys.categories, queryFn: () => apiFetch<Category[]>('/v1/categories') });
+}
+
+export function useCourses(filters: { category?: string; search?: string } = {}) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.courses(filters),
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams({ page: String(pageParam) });
+      if (filters.category) params.set('category', filters.category);
+      if (filters.search) params.set('search', filters.search);
+      return apiFetch<CoursePage>(`/v1/courses?${params.toString()}`);
+    },
+    getNextPageParam: last => (last.page * last.pageSize < last.total ? last.page + 1 : undefined),
+  });
+}
+
+export function useCourse(slug: string) {
+  return useQuery({
+    queryKey: queryKeys.course(slug),
+    queryFn: () => apiFetch<CourseDetail>(`/v1/courses/${encodeURIComponent(slug)}`),
+  });
+}
+
+export function useMyCourses() {
+  return useQuery({ queryKey: queryKeys.myCourses, queryFn: () => apiFetch<MyCourse[]>('/v1/my/courses') });
+}
+
+export function useLesson(id: string) {
+  return useQuery({ queryKey: queryKeys.lesson(id), queryFn: () => apiFetch<LessonDetail>(`/v1/lessons/${id}`) });
+}
+
+export function usePlayback(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.playback(id),
+    queryFn: () => apiFetch<Playback>(`/v1/lessons/${id}/playback`),
+    enabled,
+    staleTime: 60 * 60 * 1000,
+  });
+}
+
+export function useSaveProgress(lessonId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { positionSeconds: number; completed?: boolean }) =>
+      apiFetch<{ positionSeconds: number; isCompleted: boolean }>(`/v1/lessons/${lessonId}/progress`, {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: (result, _vars) => {
+      if (result.isCompleted) {
+        client.invalidateQueries({ queryKey: ['course'] });
+        client.invalidateQueries({ queryKey: queryKeys.myCourses });
+        client.invalidateQueries({ queryKey: queryKeys.lesson(lessonId) });
+      }
+    },
+  });
+}
+
+export function useLiveClasses(scope: 'upcoming' | 'past') {
+  return useQuery({
+    queryKey: queryKeys.liveClasses(scope),
+    queryFn: () => apiFetch<LiveClass[]>(`/v1/live-classes?scope=${scope}`),
+    // Join buttons depend on the clock.
+    refetchInterval: 60_000,
+  });
+}
+
+export function useLiveClass(id: string) {
+  return useQuery({
+    queryKey: queryKeys.liveClass(id),
+    queryFn: () => apiFetch<LiveClass>(`/v1/live-classes/${id}`),
+    refetchInterval: 30_000,
+  });
+}
+
+export function useJoinLiveClass(id: string) {
+  return useMutation({
+    mutationFn: () => apiFetch<JoinInfo>(`/v1/live-classes/${id}/join`, { method: 'POST' }),
+  });
+}
+
+export function invalidatePurchases(client: QueryClient) {
+  for (const key of [['course'], ['courses'], queryKeys.myCourses, queryKeys.myOrders, ['live-classes'], ['live-class']]) {
+    client.invalidateQueries({ queryKey: key });
+  }
+}
+
+export function useCreateOrder() {
+  return useMutation({
+    mutationFn: (item: { courseId: string } | { liveClassId: string }) =>
+      apiFetch<CreateOrderResult>('/v1/orders', post(item)),
+  });
+}
+
+export function useVerifyPayment() {
+  return useMutation({
+    mutationFn: (body: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string }) =>
+      apiFetch<VerifyResult>('/v1/payments/razorpay/verify', post(body)),
+  });
+}
+
+export function useMyOrders() {
+  return useQuery({ queryKey: queryKeys.myOrders, queryFn: () => apiFetch<Order[]>('/v1/my/orders') });
+}
+
+export function useCourseDoubts(courseId: string, filter: 'all' | 'mine') {
+  return useQuery({
+    queryKey: queryKeys.doubts(courseId, filter),
+    queryFn: () =>
+      apiFetch<{ items: DoubtItem[] }>(`/v1/courses/${courseId}/doubts?filter=${filter}`).then(r => r.items),
+  });
+}
+
+export function useDoubt(id: string) {
+  return useQuery({ queryKey: queryKeys.doubt(id), queryFn: () => apiFetch<DoubtDetail>(`/v1/doubts/${id}`) });
+}
+
+export function useAskDoubt(courseId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { title: string; body: string; lessonId?: string }) =>
+      apiFetch<DoubtItem>(`/v1/courses/${courseId}/doubts`, post(body)),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['doubts', courseId] }),
+  });
+}
+
+export function useReplyToDoubt(doubtId: string, courseId?: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: string) => apiFetch<DoubtReply>(`/v1/doubts/${doubtId}/replies`, post({ body })),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: queryKeys.doubt(doubtId) });
+      if (courseId) client.invalidateQueries({ queryKey: ['doubts', courseId] });
+    },
+  });
+}
+
+export function useUpdateProfile() {
+  const setProfile = useSession(s => s.setProfile);
+  return useMutation({
+    mutationFn: (body: { fullName: string; email: string | null }) =>
+      apiFetch<ProfileDto>('/v1/me', { method: 'PATCH', body: JSON.stringify(body) }),
+    onSuccess: profile => setProfile(profile),
+  });
+}

@@ -1,21 +1,30 @@
 import { NavigationContainer } from '@react-navigation/native';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { RootNavigator } from '../src/navigation/RootNavigator';
 import { useSession, type SessionStatus } from '../src/state/session';
 import { makeProfile } from './helpers/profile';
 
 jest.mock('../src/lib/supabase', () => ({ supabase: { auth: {} } }));
-jest.mock('../src/lib/api', () => ({ apiFetch: jest.fn() }));
+jest.mock('../src/lib/api', () => ({
+  apiFetch: jest.fn(async (path: string) => {
+    if (path.startsWith('/v1/courses')) return { items: [], page: 1, pageSize: 20, total: 0 };
+    return [];
+  }),
+}));
 
 function renderWithStatus(status: SessionStatus) {
   useSession.setState({
     status,
     profile: status === 'loading' || status === 'signedOut' || status === 'unavailable' ? null : makeProfile(),
   });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   return render(
-    <NavigationContainer>
-      <RootNavigator />
-    </NavigationContainer>,
+    <QueryClientProvider client={client}>
+      <NavigationContainer>
+        <RootNavigator />
+      </NavigationContainer>
+    </QueryClientProvider>,
   );
 }
 
@@ -44,11 +53,11 @@ describe('RootNavigator', () => {
     expect(await screen.findByText('Your account is blocked')).toBeOnTheScreen();
   });
 
-  it('shows Home with the four tabs when ready', async () => {
+  it('shows Home with the five tabs when ready', async () => {
     await renderWithStatus('ready');
 
-    expect(await screen.findByText('Hi, Asha Verma')).toBeOnTheScreen();
-    for (const tab of ['Home', 'My Learning', 'Live', 'Profile']) {
+    expect(await screen.findByText('Hi, Asha')).toBeOnTheScreen();
+    for (const tab of ['Home', 'My Courses', 'Live', 'Doubts', 'Account']) {
       expect(screen.getByRole('button', { name: new RegExp(tab) })).toBeOnTheScreen();
     }
   });

@@ -1,5 +1,6 @@
 import { apiFetch } from '../src/lib/api';
 import { ApiError } from '../src/lib/api-error';
+import { clearDemoToken, getAccessToken, setDemoToken } from '../src/lib/auth-token';
 import { AppState } from 'react-native';
 import { supabase } from '../src/lib/supabase';
 import { startSessionListener, useSession } from '../src/state/session';
@@ -10,6 +11,7 @@ jest.mock('../src/lib/supabase', () => ({
     auth: {
       signOut: jest.fn().mockResolvedValue({ error: null }),
       onAuthStateChange: jest.fn(),
+      getSession: jest.fn().mockResolvedValue({ data: { session: null }, error: null }),
     },
   },
 }));
@@ -68,16 +70,17 @@ describe('useSession.refreshProfile', () => {
     expect(supabase.auth.signOut).toHaveBeenCalledTimes(1);
   });
 
-  it('signing out of a development login does not call Supabase', async () => {
-    useSession.setState({ status: 'ready', profile: makeProfile(), devSession: true });
+  it('signing out forgets a demo login token', async () => {
+    setDemoToken('demo-token');
+    useSession.setState({ status: 'ready', profile: makeProfile() });
 
     await useSession.getState().signOut();
 
-    expect(useSession.getState()).toMatchObject({ status: 'signedOut', profile: null, devSession: false });
-    expect(supabase.auth.signOut).not.toHaveBeenCalled();
+    expect(await getAccessToken()).toBeNull();
+    expect(useSession.getState().status).toBe('signedOut');
   });
 
-  it('signOut clears the profile', async () => {
+    it('signOut clears the profile', async () => {
     useSession.setState({ status: 'ready', profile: makeProfile() });
 
     await useSession.getState().signOut();
@@ -110,6 +113,45 @@ describe('startSessionListener', () => {
     await Promise.resolve();
   }
 
+  it('restores a demo login on start-up', async () => {
+    setDemoToken('demo-token');
+    apiFetchMock.mockImplementation(async (path: string) =>
+      path === '/v1/auth/options' ? { demoOtp: true } : makeProfile(),
+    );
+    startSessionListener();
+
+    emit('INITIAL_SESSION', null);
+    await flush();
+
+    expect(useSession.getState().status).toBe('ready');
+    clearDemoToken();
+  });
+
+  it('forgets a rejected demo token', async () => {
+    setDemoToken('expired-token');
+    apiFetchMock.mockImplementation(async (path: string) => {
+      if (path === '/v1/auth/options') return { demoOtp: true };
+      throw new ApiError(401, 'UNAUTHENTICATED', 'Please log in again');
+    });
+    startSessionListener();
+
+    emit('INITIAL_SESSION', null);
+    await flush();
+
+    expect(useSession.getState().status).toBe('signedOut');
+    expect(await getAccessToken()).toBeNull();
+  });
+
+  it('asks the API whether demo OTP login is on', async () => {
+    apiFetchMock.mockImplementation(async (path: string) =>
+      path === '/v1/auth/options' ? { demoOtp: true } : makeProfile(),
+    );
+    startSessionListener();
+    await flush();
+
+    expect(useSession.getState().demoOtp).toBe(true);
+  });
+
   it('is signedOut when the app starts without a stored session', async () => {
     startSessionListener();
 
@@ -117,7 +159,7 @@ describe('startSessionListener', () => {
     await flush();
 
     expect(useSession.getState().status).toBe('signedOut');
-    expect(apiFetchMock).not.toHaveBeenCalled();
+    expect(apiFetchMock).not.toHaveBeenCalledWith('/v1/me');
   });
 
   it('loads the profile when the app starts with a stored session', async () => {
@@ -164,7 +206,7 @@ describe('startSessionListener', () => {
     emit('TOKEN_REFRESHED', { access_token: 't2' });
     await flush();
 
-    expect(apiFetchMock).not.toHaveBeenCalled();
+    expect(apiFetchMock).not.toHaveBeenCalledWith('/v1/me');
     expect(useSession.getState().status).toBe('ready');
   });
 });

@@ -1,0 +1,62 @@
+import { fireEvent, screen } from '@testing-library/react-native';
+import { apiFetch } from '../src/lib/api';
+import { ApiError } from '../src/lib/api-error';
+import { LiveClassScreen } from '../src/screens/live/LiveClassScreen';
+import { navigationStub, renderWithQuery, routeApi, screenProps } from './helpers/api';
+import { liveClass } from './helpers/data';
+
+jest.mock('../src/lib/api', () => ({ apiFetch: jest.fn() }));
+const api = apiFetch as jest.Mock;
+
+describe('LiveClassScreen', () => {
+  let navigation: ReturnType<typeof navigationStub>;
+
+  beforeEach(() => {
+    navigation = navigationStub();
+  });
+
+  async function show(data = liveClass(), extra: Record<string, unknown> = {}) {
+    routeApi(api, { '/v1/live-classes/live-1': data, ...extra });
+    await renderWithQuery(<LiveClassScreen {...screenProps({ id: 'live-1' }, navigation)} />);
+    await screen.findByText(data.title);
+  }
+
+  it('keeps Join disabled until the join window opens', async () => {
+    await show();
+
+    expect(screen.getByRole('button', { name: 'Join class' })).toBeDisabled();
+    expect(screen.getByText('Joining opens 10 minutes before the class.')).toBeOnTheScreen();
+  });
+
+  it('explains when live classes are not connected to Zoom yet', async () => {
+    await show(liveClass({ status: 'live', canJoin: true }), {
+      'POST /v1/live-classes/live-1/join': new ApiError(503, 'LIVE_NOT_CONFIGURED', "Live classes aren't connected to Zoom yet"),
+    });
+
+    expect(screen.getByText('LIVE NOW')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Join class' }));
+
+    expect(await screen.findByText("Live classes aren't connected to Zoom yet")).toBeOnTheScreen();
+  });
+
+  it('sells a standalone class to a student without access', async () => {
+    await show(liveClass({ course: null, hasAccess: false, pricePaise: 49900, title: 'Goal-setting masterclass' }));
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Book for ₹499' }));
+
+    expect(navigation.navigate).toHaveBeenCalledWith('Checkout', {
+      kind: 'live',
+      liveClassId: 'live-1',
+      title: 'Goal-setting masterclass',
+      pricePaise: 49900,
+    });
+  });
+
+  it('points a student without access to the course that includes the class', async () => {
+    await show(liveClass({ hasAccess: false }));
+
+    await fireEvent.press(screen.getByRole('button', { name: 'View course' }));
+
+    expect(navigation.navigate).toHaveBeenCalledWith('CourseDetail', { slug: 'start-your-home-business' });
+  });
+});
