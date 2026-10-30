@@ -26,6 +26,9 @@ Success for v1: a student installs the Android app, signs up with their phone, b
 | Manual access | Admin can add students and assign or revoke courses and live classes | User |
 | Auth | Supabase Auth: phone OTP for students, email + password for admins | Assumption (fits Supabase choice) |
 | ORM | Drizzle ORM + `postgres` (postgres.js) driver | Assumption (lightweight, fast, typed) |
+| Doubts | **Public Q&A per course**: students with access to a course see all its doubts and replies; FLP team replies are badged | User (2026-10-29) |
+| Demo login | API-controlled demo OTP (`DEMO_OTP_CODE`, e.g. `123456`) logs in any Indian number on local and demo servers; refused on production | User (2026-10-29) |
+| Payments now | Razorpay **test mode** with the real checkout flow | User (2026-10-29) |
 | Roles | Two roles: `student`, `admin`. No teacher accounts in v1; the instructor is a name on the course or class, and teachers host from the FLP Zoom account. | Assumption |
 
 ## 3. Repository layout
@@ -71,6 +74,7 @@ Rules:
 - **FR-A5** Admins log in to the admin panel with email + password. There is no public admin sign-up. The first admin is created with a seed script, and admins can create other admins.
 - **FR-A6** A user with status `blocked` gets `403 ACCOUNT_BLOCKED` on every endpoint except `GET /v1/me`. The app shows a "Your account is blocked, contact support" screen.
 - **FR-A7** A valid Supabase login whose role is `student` cannot use the admin panel. The panel shows "Not authorized" and signs them out.
+- **FR-A8** Demo OTP: when the API is configured with `DEMO_OTP_CODE`, `GET /v1/auth/options` returns `{ demoOtp: true }`, the app skips the SMS, and `POST /v1/auth/demo-otp` logs in any valid Indian number with that code, creating the student on first use. The API issues its own access token for these logins (HS256, issuer `flp-demo`), which it accepts only while demo OTP is enabled. The API refuses to start when `APP_ENV=production` and `DEMO_OTP_CODE` is set.
 
 ### 5.2 Catalog
 
@@ -110,6 +114,14 @@ Rules:
 - **FR-Z6** The admin panel shows a **Start class** button that fetches a fresh Zoom host start URL for the teacher.
 - **FR-Z7** Push reminders (Firebase Cloud Messaging) go to students with access 60 minutes and 10 minutes before the start.
 
+### 5.7 Doubts (public Q&A per course)
+
+- **FR-D1** Every course has a Q&A. Students with active access to the course (and admins) can read all its doubts and replies, ask a doubt, and reply.
+- **FR-D2** A doubt has a title (5–150 characters), details (10–2000), and optionally the lesson it is about (which must belong to the course). Replies are 1–2000 characters.
+- **FR-D3** Authors are shown as first name + last initial ("Asha V."); admins are shown with an **FLP team** badge. Phone numbers and emails are never shown.
+- **FR-D4** A doubt is `open` until an admin replies, then `answered`. The list can be filtered to the student's own doubts and is ordered by latest activity.
+- **FR-D5** Admins can list doubts across all courses filtered by status (`GET /v1/admin/doubts`) and reply through the same reply route.
+
 ### 5.6 Admin panel
 
 - **FR-M1** Dashboard: revenue today, this week, and this month; new students this week; upcoming live classes.
@@ -138,6 +150,8 @@ All tables use `uuid` primary keys (`gen_random_uuid()`), `timestamptz` in UTC, 
 | `enrollments` | `user_id`, `course_id` / `live_class_id` (exactly one set), `source` (`purchase`/`admin_assigned`), `order_id`, `granted_by`, `status` (`active`/`revoked`), `starts_at`, `expires_at`. Partial unique indexes on (`user_id`, `course_id`) and (`user_id`, `live_class_id`) where `status = 'active'`. |
 | `lesson_progress` | PK (`user_id`, `lesson_id`), `position_seconds`, `completed_at` |
 | `device_tokens` | `user_id`, `fcm_token` (unique), `platform` (`android`/`ios`), `last_seen_at` |
+| `doubts` | `course_id` (cascade), `lesson_id` (nullable, set null), `author_id`, `title`, `body`, `status` (`open`/`answered`), `last_activity_at` |
+| `doubt_replies` | `doubt_id` (cascade), `author_id`, `body` |
 | `admin_audit_log` | `admin_id`, `action`, `entity_type`, `entity_id`, `details` (jsonb) |
 
 "Active access" means `status = 'active'` and (`expires_at` is null or in the future).
@@ -156,6 +170,13 @@ All routes are under `/v1` except `/health`. Errors use one shape: `{ "error": {
 - `POST /v1/orders`, `POST /v1/payments/razorpay/verify`
 - `POST /v1/devices`
 
+**Public (no login)**
+- `GET /v1/auth/options`, `POST /v1/auth/demo-otp` (404 unless demo OTP is enabled)
+
+**Doubts (access to the course)**
+- `GET /v1/courses/:courseId/doubts?filter=all|mine`, `POST /v1/courses/:courseId/doubts`
+- `GET /v1/doubts/:id`, `POST /v1/doubts/:id/replies`
+
 **Webhooks (signature-verified, no login)**
 - `POST /v1/webhooks/razorpay`
 
@@ -167,6 +188,7 @@ All routes are under `/v1` except `/health`. Errors use one shape: `{ "error": {
 - `students`: list/search, create, get, block/unblock; `POST /students/:id/enrollments`; `DELETE /enrollments/:id`
 - `orders`: list/filter; `POST /orders/:id/refund`
 - `admins`: create
+- `doubts`: `GET /doubts?status=open|answered` (reply through `POST /v1/doubts/:id/replies`)
 
 ## 8. Tech stack per app
 
@@ -212,4 +234,4 @@ Each phase gets its own detailed implementation plan before work starts.
 
 ## 13. Out of scope for v1
 
-Offline downloads, partial refunds, coupons, GST invoices, teacher accounts, single-device login limits, quizzes and certificates, chat or Q&A, iOS release, web app for students.
+Offline downloads, partial refunds, coupons, GST invoices, teacher accounts, single-device login limits, quizzes and certificates, live chat, iOS release, web app for students. (Course Q&A was added on 2026-10-29 as FR-D1–D5.)
