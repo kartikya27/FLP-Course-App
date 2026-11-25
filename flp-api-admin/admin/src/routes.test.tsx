@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createAuthMock, fakeSession, primeAuthMock, profile } from '@/test/auth-mock'
@@ -18,10 +19,13 @@ import { appRoutes } from '@/routes'
 
 function renderAt(path: string) {
   const router = createMemoryRouter(appRoutes, { initialEntries: [path] })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
-    <AuthProvider>
-      <RouterProvider router={router} />
-    </AuthProvider>,
+    <QueryClientProvider client={client}>
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>
+    </QueryClientProvider>,
   )
 }
 
@@ -41,13 +45,14 @@ describe('app routes', () => {
 
   it('shows the layout with every section link to an admin', async () => {
     primeAuthMock(auth, fakeSession)
-    apiFetch.mockResolvedValue(profile({ role: 'admin' }))
+    apiFetch.mockImplementation(async (path: string) => (path === '/v1/me' ? profile({ role: 'admin' }) : new Promise(() => {})))
 
     renderAt('/')
 
-    for (const name of ['Dashboard', 'Courses', 'Live classes', 'Students', 'Orders']) {
-      expect(await screen.findByRole('link', { name })).toBeInTheDocument()
+    for (const name of ['Dashboard', 'Courses', 'Live classes', 'Students', 'Orders', 'Doubts']) {
+      expect(await screen.findByRole('link', { name: new RegExp(name) })).toBeInTheDocument()
     }
+    expect(screen.getByRole('img', { name: 'FLP Worldwide' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Log out' })).toBeInTheDocument()
   })
 })

@@ -10,9 +10,9 @@ import { Image, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-n
 import { radius } from './theme';
 
 const palettes = [
-  { bg: '#4F46E5', blob: '#6366F1' },
+  { bg: '#3667AC', blob: '#4A7CC2' },
+  { bg: '#5DB995', blob: '#7BCBAB' },
   { bg: '#0EA5E9', blob: '#38BDF8' },
-  { bg: '#10B981', blob: '#34D399' },
   { bg: '#F59E0B', blob: '#FBBF24' },
   { bg: '#EC4899', blob: '#F472B6' },
   { bg: '#8B5CF6', blob: '#A78BFA' },

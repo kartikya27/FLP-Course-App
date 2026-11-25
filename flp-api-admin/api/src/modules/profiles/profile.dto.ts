@@ -3,7 +3,7 @@ import type { Profile } from '../../db/schema/index.js';
 
 export const profileDtoSchema = z.object({
   id: z.uuid(),
-  role: z.enum(['student', 'admin']),
+  role: z.enum(['student', 'admin', 'teacher']),
   fullName: z.string().nullable(),
   phone: z.string().nullable(),
   email: z.string().nullable(),

@@ -8,6 +8,10 @@ import {
 import { apiFetch, type ProfileDto } from '../lib/api';
 import { useSession } from '../state/session';
 import type {
+  Batch,
+  BatchDetail,
+  BatchMessage,
+  LiveClassDetail,
   Category,
   CourseDetail,
   CoursePage,
@@ -36,6 +40,10 @@ export const queryKeys = {
   myOrders: ['my-orders'] as const,
   doubts: (courseId: string, filter: 'all' | 'mine') => ['doubts', courseId, filter] as const,
   doubt: (id: string) => ['doubt', id] as const,
+  batches: ['batches'] as const,
+  batch: (id: string) => ['batch', id] as const,
+  batchMessages: (id: string) => ['batch-messages', id] as const,
+  recording: (id: string) => ['recording', id] as const,
 };
 
 const post = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body) });
@@ -112,7 +120,7 @@ export function useLiveClasses(scope: 'upcoming' | 'past') {
 export function useLiveClass(id: string) {
   return useQuery({
     queryKey: queryKeys.liveClass(id),
-    queryFn: () => apiFetch<LiveClass>(`/v1/live-classes/${id}`),
+    queryFn: () => apiFetch<LiveClassDetail>(`/v1/live-classes/${id}`),
     refetchInterval: 30_000,
   });
 }
@@ -185,5 +193,57 @@ export function useUpdateProfile() {
     mutationFn: (body: { fullName: string; email: string | null }) =>
       apiFetch<ProfileDto>('/v1/me', { method: 'PATCH', body: JSON.stringify(body) }),
     onSuccess: profile => setProfile(profile),
+  });
+}
+
+// --- Batches: a student's small group, its classes, and a private chat with the teacher ---
+
+export function useMyBatches() {
+  return useQuery({
+    queryKey: queryKeys.batches,
+    queryFn: () => apiFetch<Batch[]>('/v1/batches'),
+    refetchInterval: 30_000,
+  });
+}
+
+export function useBatch(id: string) {
+  return useQuery({
+    queryKey: queryKeys.batch(id),
+    queryFn: () => apiFetch<BatchDetail>(`/v1/batches/${id}`),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useBatchMessages(id: string) {
+  return useQuery({
+    queryKey: queryKeys.batchMessages(id),
+    queryFn: () => apiFetch<BatchMessage[]>(`/v1/batches/${id}/messages`),
+    // New messages show up within a few seconds while the chat is open.
+    refetchInterval: 5_000,
+  });
+}
+
+export function useSendBatchMessage(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { body: string; replyToId?: string }) =>
+      apiFetch<BatchMessage>(`/v1/batches/${id}/messages`, post(body)),
+    onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.batchMessages(id) }),
+  });
+}
+
+export function useMarkBatchRead(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiFetch(`/v1/batches/${id}/read`, { method: 'POST' }),
+    onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.batches }),
+  });
+}
+
+export function useRecordingPlayback(id: string) {
+  return useQuery({
+    queryKey: queryKeys.recording(id),
+    queryFn: () => apiFetch<Playback>(`/v1/recordings/${id}/playback`),
+    staleTime: 60 * 60 * 1000,
   });
 }

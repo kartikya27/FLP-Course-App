@@ -5,7 +5,10 @@ import { loadEnv, type Env } from './config/env.js';
 import { createDb, type Db } from './db/client.js';
 import { createTokenVerifier } from './lib/token-verifier.js';
 import type { DemoLogin } from './modules/auth/auth.routes.js';
-import { createSamplePlayback } from './modules/learning/playback.js';
+import { startJobs } from './jobs/index.js';
+import { createBunnyStream } from './modules/bunny/bunny-stream.js';
+import { createBunnyPlayback, createSamplePlayback } from './modules/learning/playback.js';
+import { createZoomApi } from './modules/zoom/zoom-api.js';
 import { createZoomSigner } from './modules/live/zoom.js';
 import { createRazorpay } from './modules/orders/razorpay.js';
 import {
@@ -13,34 +16,44 @@ import {
   createDemoAuth,
   createLocalAuthUserProvisioner,
   createSupabaseAuthUserProvisioner,
+  type ProvisionAuthUser,
 } from './modules/auth/demo-auth.js';
 
 const env = loadEnv();
 const db = createDb(env.DATABASE_URL);
 const authUrl = `${env.SUPABASE_URL}/auth/v1`;
 
-// A local database has the auth.users stand-in; a hosted one is Supabase's, so demo accounts
-// must be created through the Supabase admin API.
-function demoLogin(env: Env, db: Db): DemoLogin | undefined {
-  if (!env.DEMO_OTP_CODE || !env.DEMO_AUTH_SECRET) return undefined;
+// A local database has the auth.users stand-in; a hosted one is Supabase's, so new users must be
+// created through the Supabase admin API (which needs the service-role key).
+function authUserProvisioner(env: Env, db: Db): ProvisionAuthUser | undefined {
   const host = new URL(env.DATABASE_URL).hostname;
-  const isLocalDb = host === 'localhost' || host === '127.0.0.1';
-  if (!isLocalDb && !env.SUPABASE_SERVICE_ROLE_KEY) {
-    throw new Error('Demo OTP on a hosted database needs SUPABASE_SERVICE_ROLE_KEY');
-  }
+  if (host === 'localhost' || host === '127.0.0.1') return createLocalAuthUserProvisioner(db);
+  if (!env.SUPABASE_SERVICE_ROLE_KEY) return undefined;
+  return createSupabaseAuthUserProvisioner(
+    createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    }),
+  );
+}
+
+function demoLogin(env: Env, provision: ProvisionAuthUser | undefined): DemoLogin | undefined {
+  const admin =
+    env.DEMO_ADMIN_EMAIL && env.DEMO_ADMIN_PASSWORD
+      ? { email: env.DEMO_ADMIN_EMAIL, password: env.DEMO_ADMIN_PASSWORD }
+      : undefined;
+  const teacherPassword = env.DEMO_TEACHER_PASSWORD;
+  if (!env.DEMO_AUTH_SECRET || (!env.DEMO_OTP_CODE && !admin && !teacherPassword)) return undefined;
+  if (!provision) throw new Error('Demo login on a hosted database needs SUPABASE_SERVICE_ROLE_KEY');
   return {
-    auth: createDemoAuth({ code: env.DEMO_OTP_CODE, secret: env.DEMO_AUTH_SECRET }),
-    provisionAuthUser: isLocalDb
-      ? createLocalAuthUserProvisioner(db)
-      : createSupabaseAuthUserProvisioner(
-          createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY ?? '', {
-            auth: { persistSession: false, autoRefreshToken: false },
-          }),
-        ),
+    auth: createDemoAuth({ secret: env.DEMO_AUTH_SECRET }),
+    otpCode: env.DEMO_OTP_CODE,
+    admin,
+    teacherPassword,
   };
 }
 
-const demo = demoLogin(env, db);
+const provisionAuthUser = authUserProvisioner(env, db);
+const demo = demoLogin(env, provisionAuthUser);
 const payments =
   env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET
     ? createRazorpay({
@@ -53,14 +66,35 @@ const zoom =
   env.ZOOM_SDK_KEY && env.ZOOM_SDK_SECRET
     ? createZoomSigner({ sdkKey: env.ZOOM_SDK_KEY, sdkSecret: env.ZOOM_SDK_SECRET })
     : undefined;
-// Bunny Stream signing comes later; until then non-production plays a sample stream.
-const playback = env.APP_ENV === 'production' ? undefined : createSamplePlayback(env.SAMPLE_VIDEO_URL);
+const zoomApi =
+  env.ZOOM_ACCOUNT_ID && env.ZOOM_CLIENT_ID && env.ZOOM_CLIENT_SECRET
+    ? createZoomApi({
+        accountId: env.ZOOM_ACCOUNT_ID,
+        clientId: env.ZOOM_CLIENT_ID,
+        clientSecret: env.ZOOM_CLIENT_SECRET,
+        defaultHost: env.ZOOM_DEFAULT_HOST,
+      })
+    : undefined;
+const bunny =
+  env.BUNNY_STREAM_LIBRARY_ID && env.BUNNY_STREAM_API_KEY
+    ? createBunnyStream({ libraryId: env.BUNNY_STREAM_LIBRARY_ID, apiKey: env.BUNNY_STREAM_API_KEY })
+    : undefined;
+// Signed Bunny playback once configured; until then non-production plays a sample stream.
+const playback =
+  env.BUNNY_STREAM_CDN_HOST && env.BUNNY_STREAM_TOKEN_KEY
+    ? createBunnyPlayback({ cdnHost: env.BUNNY_STREAM_CDN_HOST, tokenKey: env.BUNNY_STREAM_TOKEN_KEY })
+    : env.APP_ENV === 'production'
+      ? undefined
+      : createSamplePlayback(env.SAMPLE_VIDEO_URL);
 
 const app = await buildApp({
   db,
   demo,
+  provisionAuthUser,
   payments,
   zoom,
+  zoomApi,
+  zoomWebhookSecret: env.ZOOM_WEBHOOK_SECRET,
   playback,
   verifyToken: createCompositeVerifier({
     demo: demo?.auth,
@@ -72,7 +106,9 @@ const app = await buildApp({
   logger: env.NODE_ENV === 'development' ? { transport: { target: 'pino-pretty' } } : true,
   corsOrigins: env.CORS_ORIGINS.split(',').map((origin) => origin.trim()),
 });
+const stopJobs = startJobs({ db, zoom: zoomApi, bunny, log: app.log });
 app.addHook('onClose', async () => {
+  stopJobs();
   await db.$client.end();
 });
 
@@ -85,11 +121,16 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 app.log.info(
   {
     appEnv: env.APP_ENV,
-    demoOtp: Boolean(demo),
+    demoOtp: Boolean(demo?.otpCode),
+    demoAdmin: Boolean(demo?.admin),
+    demoTeacher: Boolean(demo?.teacherPassword),
     payments: payments ? (payments.keyId.startsWith('rzp_test_') ? 'razorpay test mode' : 'razorpay live') : 'off',
     webhook: Boolean(payments?.verifyWebhookSignature),
-    zoom: Boolean(zoom),
-    playback: playback ? 'sample stream' : 'off',
+    zoomSdk: Boolean(zoom),
+    zoomMeetings: Boolean(zoomApi),
+    zoomWebhook: Boolean(env.ZOOM_WEBHOOK_SECRET),
+    recordingsToBunny: Boolean(bunny),
+    playback: env.BUNNY_STREAM_CDN_HOST ? 'bunny' : playback ? 'sample stream' : 'off',
   },
   'Services',
 );

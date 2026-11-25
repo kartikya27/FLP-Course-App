@@ -97,9 +97,13 @@ describe('LoginPage', () => {
 
   it('offers a retry when the server cannot be reached, and recovers', async () => {
     primeAuthMock(auth, fakeSession)
-    apiFetch
-      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockResolvedValueOnce(profile({ role: 'admin' }))
+    let meCalls = 0
+    apiFetch.mockImplementation(async (path: string) => {
+      if (path !== '/v1/me') return {}
+      meCalls += 1
+      if (meCalls === 1) throw new TypeError('Failed to fetch')
+      return profile({ role: 'admin' })
+    })
     renderLogin()
 
     expect(await screen.findByText(/Could not reach the FLP server/)).toBeInTheDocument()

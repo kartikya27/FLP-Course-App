@@ -16,5 +16,5 @@ export function ProgressBar({ value, height = 6 }: { value: number; height?: num
 
 const styles = StyleSheet.create({
   track: { backgroundColor: colors.primarySoft, borderRadius: radius.pill, overflow: 'hidden' },
-  fill: { height: '100%', backgroundColor: colors.primary, borderRadius: radius.pill },
+  fill: { height: '100%', backgroundColor: colors.brandGreen, borderRadius: radius.pill },
 });

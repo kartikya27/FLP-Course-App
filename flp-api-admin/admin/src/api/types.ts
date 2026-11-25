@@ -1,0 +1,237 @@
+// Shapes returned by the FLP API's admin routes. Dates arrive as ISO strings.
+
+export type CourseStatus = 'draft' | 'published' | 'archived'
+export type LessonType = 'video' | 'pdf' | 'text'
+export type LiveStatus = 'scheduled' | 'live' | 'ended' | 'cancelled'
+export type OrderStatus = 'created' | 'paid' | 'failed' | 'refunded'
+
+export interface Category {
+  id: string
+  name: string
+  slug: string
+}
+
+export interface AdminCourseRow {
+  id: string
+  slug: string
+  title: string
+  status: CourseStatus
+  pricePaise: number
+  instructorName: string
+  teacherId: string | null
+  category: { id: string; name: string } | null
+  lessonCount: number
+  studentCount: number
+  updatedAt: string
+}
+
+export interface AdminLesson {
+  id: string
+  title: string
+  type: LessonType
+  durationSeconds: number | null
+  isFreePreview: boolean
+  bunnyVideoId: string | null
+  body: string | null
+  sortOrder: number
+}
+
+export interface AdminSection {
+  id: string
+  title: string
+  sortOrder: number
+  lessons: AdminLesson[]
+}
+
+export interface AdminCourse {
+  id: string
+  slug: string
+  title: string
+  shortDescription: string
+  description: string
+  thumbnailUrl: string | null
+  instructorName: string
+  teacherId: string | null
+  pricePaise: number
+  validityDays: number | null
+  status: CourseStatus
+  publishedAt: string | null
+  categoryId: string | null
+  createdAt: string
+  updatedAt: string
+  sections: AdminSection[]
+}
+
+export interface AdminLiveClass {
+  id: string
+  title: string
+  description: string
+  instructorName: string
+  teacher: { id: string; fullName: string } | null
+  batch: { id: string; name: string } | null
+  startsAt: string
+  endsAt: string
+  durationMinutes: number
+  extendedMinutes: number
+  status: LiveStatus
+  course: { id: string; title: string } | null
+  pricePaise: number | null
+  zoomMeetingId: string | null
+  // Set when FLP created the meeting in Zoom (it can then be started, ended and recorded from here).
+  zoomJoinUrl: string | null
+  hasZoomPasscode: boolean
+  bookedCount: number
+  recordingCount: number
+}
+
+export interface AdminStudent {
+  id: string
+  fullName: string | null
+  phone: string | null
+  email: string | null
+  status: 'active' | 'blocked'
+  createdAt: string
+  enrollmentCount: number
+}
+
+export interface AdminEnrollment {
+  id: string
+  item: { type: 'course' | 'live_class'; id: string; title: string }
+  source: 'purchase' | 'free' | 'admin_assigned'
+  status: 'active' | 'revoked'
+  startsAt: string
+  expiresAt: string | null
+  isActive: boolean
+}
+
+export interface AdminOrder {
+  id: string
+  student: { id: string; fullName: string | null; phone: string | null }
+  itemType: 'course' | 'live_class'
+  itemTitle: string
+  amountPaise: number
+  status: OrderStatus
+  provider: 'razorpay' | 'free'
+  razorpayOrderId: string | null
+  createdAt: string
+  paidAt: string | null
+}
+
+export interface Dashboard {
+  revenue: { todayPaise: number; weekPaise: number; monthPaise: number }
+  paidOrders: { today: number; week: number; month: number }
+  students: { total: number; newThisWeek: number }
+  activeEnrollments: number
+  openDoubts: number
+  upcomingLiveClasses: Array<{
+    id: string
+    title: string
+    startsAt: string
+    durationMinutes: number
+    status: LiveStatus
+    courseTitle: string | null
+  }>
+  recentOrders: AdminOrder[]
+}
+
+export interface DoubtAuthor {
+  displayName: string
+  isStaff: boolean
+}
+
+export interface AdminDoubt {
+  id: string
+  title: string
+  bodyPreview: string
+  status: 'open' | 'answered'
+  replyCount: number
+  lesson: { id: string; title: string } | null
+  author: DoubtAuthor
+  isMine: boolean
+  createdAt: string
+  lastActivityAt: string
+  course: { id: string; title: string }
+}
+
+export interface DoubtThread extends AdminDoubt {
+  body: string
+  replies: Array<{ id: string; body: string; author: DoubtAuthor; isMine: boolean; createdAt: string }>
+}
+
+export interface Teacher {
+  id: string
+  fullName: string
+  email: string | null
+  phone: string | null
+  headline: string
+  bio: string
+  photoUrl: string | null
+  zoomUser: string | null
+  status: 'active' | 'inactive'
+  hasLogin: boolean
+  createdAt: string
+}
+
+export interface TeacherRow extends Teacher {
+  courseCount: number
+  batchCount: number
+}
+
+export interface StaffMe {
+  role: 'admin' | 'teacher'
+  teacher: Teacher | null
+  zoomConnected: boolean
+}
+
+export type BatchStatus = 'active' | 'completed' | 'archived'
+
+export interface Batch {
+  id: string
+  name: string
+  description: string
+  course: { id: string; title: string } | null
+  teacher: { id: string; fullName: string }
+  startsOn: string
+  endsOn: string | null
+  capacity: number | null
+  status: BatchStatus
+  memberCount: number
+  nextClassAt: string | null
+  unreadCount?: number
+}
+
+export interface BatchMember {
+  id: string
+  fullName: string | null
+  phone: string | null
+  addedAt: string
+}
+
+export interface BatchDetail {
+  batch: Batch
+  members: BatchMember[]
+  sessions: AdminLiveClass[]
+}
+
+export type MessageKind = 'announcement' | 'to_teacher' | 'to_student'
+
+export interface ChatMessage {
+  id: string
+  kind: MessageKind
+  body: string
+  createdAt: string
+  mine: boolean
+  sender: { id: string; name: string; isTeacher: boolean }
+  recipient: { id: string; name: string } | null
+  replyTo: { id: string; body: string; senderName: string } | null
+}
+
+export interface ClassRecording {
+  id: string
+  status: 'pending' | 'copying' | 'ready' | 'failed'
+  recordingType: string
+  startedAt: string | null
+  endedAt: string | null
+  fileSize: number | null
+  error: string | null
+}

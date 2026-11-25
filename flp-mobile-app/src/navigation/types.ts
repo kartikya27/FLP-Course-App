@@ -11,7 +11,7 @@ export type TabParamList = {
   Home: undefined;
   MyCourses: undefined;
   Live: undefined;
-  Doubts: undefined;
+  Batches: undefined;
   Account: undefined;
 };
 
@@ -29,6 +29,9 @@ export type AppStackParamList = {
   CoursePlayer: { slug: string };
   Lesson: { lessonId: string };
   LiveClass: { id: string };
+  Recording: { id: string; title: string };
+  Batch: { id: string; name?: string };
+  DoubtsHome: undefined;
   CourseDoubts: { courseId: string; courseTitle: string };
   Doubt: { id: string; courseId: string };
   AskDoubt: { courseId: string; courseTitle: string; lessonId?: string; lessonTitle?: string };

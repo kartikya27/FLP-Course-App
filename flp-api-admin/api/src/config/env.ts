@@ -20,11 +20,31 @@ const envSchema = z
     // Demo OTP: any Indian number logs in with this code (local and demo servers only).
     DEMO_OTP_CODE: optional(z.string().regex(/^\d{6}$/, 'DEMO_OTP_CODE must be 6 digits')),
     DEMO_AUTH_SECRET: optional(z.string().min(32, 'DEMO_AUTH_SECRET must be at least 32 characters')),
+    // Demo admin login for the admin panel (local and demo servers only).
+    DEMO_ADMIN_EMAIL: optional(z.email()),
+    DEMO_ADMIN_PASSWORD: optional(z.string().min(8, 'DEMO_ADMIN_PASSWORD must be at least 8 characters')),
+    // Every active teacher with an email logs in to the admin panel with this password (local and demo only).
+    DEMO_TEACHER_PASSWORD: optional(z.string().min(8, 'DEMO_TEACHER_PASSWORD must be at least 8 characters')),
     RAZORPAY_KEY_ID: optional(z.string()),
     RAZORPAY_KEY_SECRET: optional(z.string()),
     RAZORPAY_WEBHOOK_SECRET: optional(z.string()),
+    // Zoom Meeting SDK (students join inside the app).
     ZOOM_SDK_KEY: optional(z.string()),
     ZOOM_SDK_SECRET: optional(z.string()),
+    // Zoom Server-to-Server OAuth app: creates, ends and records class meetings.
+    ZOOM_ACCOUNT_ID: optional(z.string()),
+    ZOOM_CLIENT_ID: optional(z.string()),
+    ZOOM_CLIENT_SECRET: optional(z.string()),
+    // Zoom user (email) that hosts meetings for teachers without their own Zoom user.
+    ZOOM_DEFAULT_HOST: optional(z.string()),
+    // Secret token of the same app's webhook (recording.completed).
+    ZOOM_WEBHOOK_SECRET: optional(z.string()),
+    // Bunny Stream library that stores lesson videos and class recordings.
+    BUNNY_STREAM_LIBRARY_ID: optional(z.string()),
+    BUNNY_STREAM_API_KEY: optional(z.string()),
+    // Bunny CDN host of that library (e.g. vz-xxxx.b-cdn.net) and its token authentication key.
+    BUNNY_STREAM_CDN_HOST: optional(z.string()),
+    BUNNY_STREAM_TOKEN_KEY: optional(z.string()),
     // Played for every video lesson outside production until Bunny Stream is configured.
     SAMPLE_VIDEO_URL: z.url().default('https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8'),
   })
@@ -36,11 +56,47 @@ const envSchema = z
         message: 'DEMO_OTP_CODE must not be set when APP_ENV=production',
       });
     }
-    if (env.DEMO_OTP_CODE && !env.DEMO_AUTH_SECRET) {
+    const demoAdmin = Boolean(env.DEMO_ADMIN_EMAIL || env.DEMO_ADMIN_PASSWORD);
+    if (demoAdmin && env.APP_ENV === 'production') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DEMO_ADMIN_EMAIL'],
+        message: 'Demo admin login must not be set when APP_ENV=production',
+      });
+    }
+    if (demoAdmin && (!env.DEMO_ADMIN_EMAIL || !env.DEMO_ADMIN_PASSWORD)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [env.DEMO_ADMIN_EMAIL ? 'DEMO_ADMIN_PASSWORD' : 'DEMO_ADMIN_EMAIL'],
+        message: 'Set both DEMO_ADMIN_EMAIL and DEMO_ADMIN_PASSWORD',
+      });
+    }
+    if (env.DEMO_TEACHER_PASSWORD && env.APP_ENV === 'production') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DEMO_TEACHER_PASSWORD'],
+        message: 'DEMO_TEACHER_PASSWORD must not be set when APP_ENV=production',
+      });
+    }
+    const zoomKeys = [env.ZOOM_ACCOUNT_ID, env.ZOOM_CLIENT_ID, env.ZOOM_CLIENT_SECRET];
+    if (zoomKeys.some(Boolean) && !zoomKeys.every(Boolean)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ZOOM_ACCOUNT_ID'],
+        message: 'Set all of ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID and ZOOM_CLIENT_SECRET',
+      });
+    }
+    if (Boolean(env.BUNNY_STREAM_LIBRARY_ID) !== Boolean(env.BUNNY_STREAM_API_KEY)) {
+      ctx.addIssue({ code: 'custom', path: ['BUNNY_STREAM_API_KEY'], message: 'Set both BUNNY_STREAM_LIBRARY_ID and BUNNY_STREAM_API_KEY' });
+    }
+    if (Boolean(env.BUNNY_STREAM_CDN_HOST) !== Boolean(env.BUNNY_STREAM_TOKEN_KEY)) {
+      ctx.addIssue({ code: 'custom', path: ['BUNNY_STREAM_TOKEN_KEY'], message: 'Set both BUNNY_STREAM_CDN_HOST and BUNNY_STREAM_TOKEN_KEY' });
+    }
+    if ((env.DEMO_OTP_CODE || demoAdmin || env.DEMO_TEACHER_PASSWORD) && !env.DEMO_AUTH_SECRET) {
       ctx.addIssue({
         code: 'custom',
         path: ['DEMO_AUTH_SECRET'],
-        message: 'DEMO_AUTH_SECRET is required when DEMO_OTP_CODE is set',
+        message: 'DEMO_AUTH_SECRET is required for demo logins',
       });
     }
   });

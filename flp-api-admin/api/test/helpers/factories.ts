@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Db } from '../../src/db/client.js';
 import {
+  batchMembers,
+  batches,
   categories,
   courseSections,
   courses,
@@ -8,6 +10,8 @@ import {
   lessonProgress,
   lessons,
   liveClasses,
+  orders,
+  teachers,
   type Course,
   type Lesson,
   type LiveClass,
@@ -40,6 +44,29 @@ export async function createAdmin(ctx: TestContext, fullName = 'Ravi Admin'): Pr
   return user;
 }
 
+export interface TestTeacher extends TestUser {
+  teacherId: string;
+}
+
+// A teacher with a login (profile role teacher).
+export async function createTeacher(
+  ctx: TestContext,
+  opts: { fullName?: string; email?: string; zoomUser?: string | null } = {},
+): Promise<TestTeacher> {
+  const fullName = opts.fullName ?? 'Meera Kapoor';
+  const email = opts.email ?? `${randomUUID().slice(0, 8)}@teachers.flp.test`;
+  const id = await createAuthUser(ctx.db);
+  await ensureProfile(ctx.db, { id, phone: null, email });
+  await updateProfile(ctx.db, id, { fullName });
+  await setProfileRole(ctx.db, id, 'teacher');
+  const [teacher] = await ctx.db
+    .insert(teachers)
+    .values({ fullName, email, profileId: id, zoomUser: opts.zoomUser ?? null })
+    .returning();
+  const token = await ctx.keys.signToken({ sub: id });
+  return { id, teacherId: teacher!.id, token, headers: { authorization: `Bearer ${token}` } };
+}
+
 export async function createCategory(db: Db, name = 'Business', slug = 'business') {
   const [row] = await db.insert(categories).values({ name, slug }).returning();
   return row!;
@@ -60,6 +87,7 @@ export interface CourseInput {
   status?: Course['status'];
   validityDays?: number | null;
   categoryId?: string | null;
+  teacherId?: string | null;
   sections?: Array<{ title: string; lessons: LessonInput[] }>;
 }
 
@@ -100,6 +128,7 @@ export async function createCourse(db: Db, input: CourseInput = {}): Promise<Tes
       status: input.status ?? 'published',
       publishedAt: (input.status ?? 'published') === 'published' ? new Date() : null,
       categoryId: input.categoryId ?? null,
+      teacherId: input.teacherId ?? null,
     })
     .returning();
 
@@ -168,6 +197,10 @@ export async function createLiveClass(
     status?: LiveClass['status'];
     zoomMeetingId?: string | null;
     zoomPasscode?: string | null;
+    zoomJoinUrl?: string | null;
+    teacherId?: string | null;
+    batchId?: string | null;
+    extendedMinutes?: number;
   } = {},
 ): Promise<LiveClass> {
   const [row] = await db
@@ -179,13 +212,59 @@ export async function createLiveClass(
       instructorName: 'Meera Kapoor',
       startsAt: input.startsAt ?? new Date(Date.now() + 60 * 60 * 1000),
       durationMinutes: input.durationMinutes ?? 60,
-      pricePaise: input.pricePaise === undefined ? (input.courseId ? null : 49900) : input.pricePaise,
+      pricePaise:
+        input.pricePaise === undefined ? (input.courseId || input.batchId ? null : 49900) : input.pricePaise,
       status: input.status ?? 'scheduled',
       zoomMeetingId: input.zoomMeetingId ?? null,
       zoomPasscode: input.zoomPasscode ?? null,
+      zoomJoinUrl: input.zoomJoinUrl ?? null,
+      teacherId: input.teacherId ?? null,
+      batchId: input.batchId ?? null,
+      extendedMinutes: input.extendedMinutes ?? 0,
     })
     .returning();
   return row!;
 }
 
 export const minutesFromNow = (minutes: number) => new Date(Date.now() + minutes * 60 * 1000);
+
+export async function createPaidOrder(
+  db: Db,
+  input: { userId: string; courseId?: string; liveClassId?: string; amountPaise: number; paidAt?: Date },
+) {
+  const [row] = await db
+    .insert(orders)
+    .values({
+      userId: input.userId,
+      courseId: input.courseId ?? null,
+      liveClassId: input.liveClassId ?? null,
+      amountPaise: input.amountPaise,
+      provider: 'razorpay',
+      status: 'paid',
+      paidAt: input.paidAt ?? new Date(),
+      razorpayOrderId: `order_${randomUUID().slice(0, 12)}`,
+    })
+    .returning();
+  return row!;
+}
+
+export async function createBatch(
+  db: Db,
+  input: { teacherId: string; courseId?: string | null; name?: string; capacity?: number | null },
+) {
+  const [row] = await db
+    .insert(batches)
+    .values({
+      name: input.name ?? 'Evening Batch',
+      teacherId: input.teacherId,
+      courseId: input.courseId ?? null,
+      startsOn: new Date().toISOString().slice(0, 10),
+      capacity: input.capacity ?? null,
+    })
+    .returning();
+  return row!;
+}
+
+export async function addMember(db: Db, batchId: string, userId: string) {
+  await db.insert(batchMembers).values({ batchId, userId });
+}

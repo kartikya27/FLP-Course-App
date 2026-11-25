@@ -1,13 +1,13 @@
 import { ArrowLeft, ArrowRight, CheckCircle2, MessageCircleQuestion, Video as VideoIcon } from 'lucide-react-native';
 import { useEffect, useRef } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import Video, { type VideoRef } from 'react-native-video';
 import { useLesson, usePlayback, useSaveProgress } from '../../api/hooks';
 import { ApiError } from '../../lib/api-error';
 import type { AppScreenProps } from '../../navigation/types';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { ErrorView, LoadingView } from '../../ui/StateViews';
+import { VideoPlayer } from '../../ui/VideoPlayer';
 import { colors, radius, typography } from '../../ui/theme';
 
 const SAVE_EVERY_S = 15;
@@ -18,7 +18,6 @@ export function LessonScreen({ navigation, route }: AppScreenProps<'Lesson'>) {
   const isVideo = lesson.data?.type === 'video';
   const playback = usePlayback(lessonId, isVideo);
   const save = useSaveProgress(lessonId);
-  const player = useRef<VideoRef>(null);
   const position = useRef(0);
   const lastSaved = useRef(0);
   const retriedPlayback = useRef(false);
@@ -62,19 +61,10 @@ export function LessonScreen({ navigation, route }: AppScreenProps<'Lesson'>) {
       {isVideo ? (
         <View style={styles.videoBox}>
           {playback.data ? (
-            <Video
-              ref={player}
-              source={{ uri: playback.data.url }}
-              style={styles.video}
-              controls
-              resizeMode="contain"
-              onLoad={({ duration }) => {
-                // Resume where the student left off, unless they were at the very end.
-                if (l.positionSeconds > 5 && l.positionSeconds < duration - 10) {
-                  player.current?.seek(l.positionSeconds);
-                }
-              }}
-              onProgress={onProgress}
+            <VideoPlayer
+              uri={playback.data.url}
+              startAt={l.positionSeconds}
+              onProgress={currentTime => onProgress({ currentTime })}
               onError={() => {
                 // A signed URL may have expired; fetch a fresh one once.
                 if (!retriedPlayback.current) {
@@ -168,7 +158,6 @@ const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.surface },
   content: { paddingBottom: 40 },
   videoBox: { backgroundColor: '#000000' },
-  video: { width: '100%', aspectRatio: 16 / 9 },
   videoPlaceholder: { width: '100%', aspectRatio: 16 / 9, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 },
   videoPlaceholderText: { color: '#E2E8F0', fontSize: 14, textAlign: 'center' },
   body: { padding: 20, gap: 8 },

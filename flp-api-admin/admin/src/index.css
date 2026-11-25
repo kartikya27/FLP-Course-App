@@ -4,7 +4,16 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@theme {
+    --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-display: "Source Serif 4", Georgia, "Times New Roman", serif;
+}
+
 @theme inline {
+    --color-brand-navy: var(--brand-navy);
+    --color-brand-blue: var(--brand-blue);
+    --color-brand-green: var(--brand-green);
+    --color-brand-ink: var(--brand-ink);
     --radius-sm: calc(var(--radius) * 0.6);
     --radius-md: calc(var(--radius) * 0.8);
     --radius-lg: var(--radius);
@@ -47,37 +56,43 @@
 
 :root {
     --radius: 0.625rem;
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    /* FLP admin: navy rail, cool canvas, white surfaces, FLP blue actions, leaf green for "on". */
+    --background: #f4f6fa;
+    --foreground: #1c2430;
+    --card: #ffffff;
+    --card-foreground: #1c2430;
+    --popover: #ffffff;
+    --popover-foreground: #1c2430;
+    --primary: #3667ac;
+    --primary-foreground: #ffffff;
+    --secondary: #eef1f6;
+    --secondary-foreground: #1c2430;
+    --muted: #eef1f6;
+    --muted-foreground: #5d6878;
+    --accent: #eaf0f9;
+    --accent-foreground: #1f4f8f;
+    --destructive: #c8372d;
+    --border: #e2e7ef;
+    --input: #d3dae5;
+    --ring: #3667ac;
+    --chart-1: #3667ac;
+    --chart-2: #5db995;
+    --chart-3: #8aa6cf;
+    --chart-4: #142742;
+    --chart-5: #c9d3e3;
+    --sidebar: #142742;
+    --sidebar-foreground: #b8c4d8;
+    --sidebar-primary: #5db995;
+    --sidebar-primary-foreground: #0d1b2e;
+    --sidebar-accent: rgb(255 255 255 / 0.07);
+    --sidebar-accent-foreground: #ffffff;
+    --sidebar-border: rgb(255 255 255 / 0.09);
+    --sidebar-ring: #5db995;
+    /* FLP Worldwide brand */
+    --brand-blue: #3667ac;
+    --brand-green: #5db995;
+    --brand-ink: #292928;
+    --brand-navy: #142742;
 }
 
 .dark {
@@ -119,6 +134,11 @@
     @apply border-border outline-ring/50;
     }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: "tnum" 0;
+    }
+  /* Money, times and counts line up in tables and figures. */
+  td, .figure {
+    font-variant-numeric: tabular-nums;
     }
 }

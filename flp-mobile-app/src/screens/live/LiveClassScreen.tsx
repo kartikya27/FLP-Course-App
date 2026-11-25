@@ -1,16 +1,17 @@
-import { BookOpen, CalendarClock, Clock, User, Video as VideoIcon } from 'lucide-react-native';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BookOpen, CalendarClock, Clock, PlayCircle, User, Users, Video as VideoIcon } from 'lucide-react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useJoinLiveClass, useLiveClass } from '../../api/hooks';
 import { ApiError } from '../../lib/api-error';
-import { formatIstDateTime, formatIstTime, formatPrice, startsIn } from '../../lib/format';
+import { formatDuration, formatIstDateTime, formatIstTime, formatPrice, startsIn } from '../../lib/format';
 import type { AppScreenProps } from '../../navigation/types';
 import { Button } from '../../ui/Button';
 import { LiveStatusBadge } from '../../ui/LiveClassCard';
 import { ErrorView, LoadingView } from '../../ui/StateViews';
 import { colors, radius, typography } from '../../ui/theme';
 
-// The live class page: details, countdown, and joining (Zoom opens in-app once its SDK is added).
+// The live class page: details, countdown, joining (in the Zoom app until the in-app room is added),
+// and the class recording afterwards.
 export function LiveClassScreen({ navigation, route }: AppScreenProps<'LiveClass'>) {
   const { id } = route.params;
   const liveClass = useLiveClass(id);
@@ -26,9 +27,19 @@ export function LiveClassScreen({ navigation, route }: AppScreenProps<'LiveClass
   let hint: string | null = null;
   if (c.hasAccess && !c.canJoin) {
     if (c.status === 'cancelled') hint = 'This class was cancelled.';
-    else if (c.status === 'ended') hint = 'This class has ended.';
+    else if (c.status === 'ended') hint = c.recordings?.length ? 'This class has ended. Watch the recording above.' : 'This class has ended.';
     else hint = 'Joining opens 10 minutes before the class.';
+  } else if (c.canJoin) {
+    hint = `You can join until ${formatIstTime(c.endsAt)}, when the class ends.`;
   }
+
+  const joinClass = () =>
+    join.mutate(undefined, {
+      onSuccess: info => {
+        if (info.joinUrl) Linking.openURL(info.joinUrl).catch(() => undefined);
+      },
+    });
+  const recordings = c.recordings ?? [];
 
   return (
     <SafeAreaView style={styles.fill} edges={['bottom']}>
@@ -55,8 +66,17 @@ export function LiveClassScreen({ navigation, route }: AppScreenProps<'LiveClass
           </View>
           <View style={styles.fact}>
             <User size={18} color={colors.primary} />
-            <Text style={styles.factText}>{c.instructorName}</Text>
+            <Text style={styles.factText}>
+              {c.teacher?.fullName ?? c.instructorName}
+              {c.teacher?.headline ? <Text style={styles.factMuted}>{`\n${c.teacher.headline}`}</Text> : null}
+            </Text>
           </View>
+          {c.batch ? (
+            <View style={styles.fact}>
+              <Users size={18} color={colors.primary} />
+              <Text style={styles.factText}>Batch class: {c.batch.name}</Text>
+            </View>
+          ) : null}
           {c.course ? (
             <View style={styles.fact}>
               <BookOpen size={18} color={colors.primary} />
@@ -65,13 +85,38 @@ export function LiveClassScreen({ navigation, route }: AppScreenProps<'LiveClass
           ) : null}
         </View>
 
+        {recordings.length ? (
+          <View style={styles.recordings}>
+            <Text style={[typography.heading, styles.heading]}>Class recording</Text>
+            {recordings.map((r, i) => (
+              <Pressable
+                key={r.id}
+                accessibilityRole="button"
+                accessibilityLabel={`Watch recording${recordings.length > 1 ? ` part ${i + 1}` : ''}`}
+                onPress={() => navigation.navigate('Recording', { id: r.id, title: c.title })}
+                style={styles.recording}
+              >
+                <PlayCircle size={34} color={colors.brandGreen} />
+                <View style={styles.recordingText}>
+                  <Text style={styles.recordingTitle}>Watch recording{recordings.length > 1 ? ` (part ${i + 1})` : ''}</Text>
+                  <Text style={styles.factMuted}>
+                    {r.durationSeconds ? formatDuration(r.durationSeconds) : 'Full class'}
+                    {r.startedAt ? `, ${formatIstDateTime(r.startedAt)}` : ''}
+                  </Text>
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+
         <Text style={[typography.heading, styles.heading]}>About this class</Text>
         <Text style={typography.text}>{c.description}</Text>
 
-        {join.isSuccess ? (
+        {join.isSuccess && !join.data.joinUrl ? (
           <View accessibilityRole="alert" style={[styles.notice, styles.okNotice]}>
             <Text style={styles.okText}>
-              You're cleared to join. The in-app Zoom room is added with the Zoom SDK in the next step.
+              You're cleared to join. Open Zoom and enter meeting {join.data.meetingNumber}
+              {join.data.passcode ? ` with passcode ${join.data.passcode}` : ''}.
             </Text>
           </View>
         ) : null}
@@ -90,7 +135,7 @@ export function LiveClassScreen({ navigation, route }: AppScreenProps<'LiveClass
               icon={VideoIcon}
               disabled={!c.canJoin}
               loading={join.isPending}
-              onPress={() => join.mutate()}
+              onPress={joinClass}
               style={styles.footerButton}
             />
             {hint ? <Text style={styles.hint}>{hint}</Text> : null}
@@ -129,7 +174,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.surface },
   content: { padding: 20, paddingBottom: 32 },
   hero: {
-    backgroundColor: '#1E1B4B',
+    backgroundColor: colors.primaryDeep,
     borderRadius: radius.xl,
     padding: 20,
     gap: 10,
@@ -138,7 +183,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   heroTitle: { fontSize: 22, fontWeight: '800', color: '#FFFFFF', lineHeight: 28 },
-  countdown: { fontSize: 14, color: '#C7D2FE', fontWeight: '600' },
+  countdown: { fontSize: 14, color: colors.onPrimaryMuted, fontWeight: '600' },
   heroIcon: {
     position: 'absolute',
     top: 18,
@@ -153,6 +198,19 @@ const styles = StyleSheet.create({
   facts: { marginTop: 18, gap: 12 },
   fact: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   factText: { fontSize: 15, color: colors.text, flex: 1 },
+  factMuted: { fontSize: 13, color: colors.textSecondary },
+  recordings: { marginTop: 8 },
+  recording: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: radius.lg,
+    backgroundColor: colors.brandGreenSoft,
+    marginBottom: 8,
+  },
+  recordingText: { flex: 1 },
+  recordingTitle: { fontSize: 15, fontWeight: '700', color: colors.text },
   heading: { marginTop: 24, marginBottom: 8 },
   notice: { marginTop: 20, padding: 14, borderRadius: radius.md, backgroundColor: colors.accentSoft },
   noticeText: { fontSize: 14, color: '#92400E', fontWeight: '600', lineHeight: 20 },

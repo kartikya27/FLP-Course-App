@@ -14,8 +14,9 @@ jest.mock('../src/lib/supabase', () => ({
 }));
 jest.mock('../src/lib/api', () => ({ apiFetch: jest.fn() }));
 
-test('starts on the loading screen', async () => {
+test('starts on the loading screen, under the FLP splash', async () => {
   await render(<App />);
 
   expect(screen.getByLabelText('Loading')).toBeOnTheScreen();
+  expect(screen.getByLabelText('FLP Worldwide')).toBeOnTheScreen();
 });

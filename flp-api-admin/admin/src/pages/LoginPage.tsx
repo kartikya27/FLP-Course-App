@@ -4,6 +4,7 @@ import { useForm } from 'react-hook-form'
 import { Navigate } from 'react-router'
 import { z } from 'zod'
 import { useAuth } from '@/auth/AuthProvider'
+import { Logo } from '@/components/Logo'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -24,6 +25,7 @@ export function LoginPage() {
   } = useForm({ resolver: zodResolver(loginSchema) })
 
   if (status === 'admin') return <Navigate to="/" replace />
+  if (status === 'teacher') return <Navigate to="/teaching" replace />
 
   const onSubmit = handleSubmit(async ({ email, password }) => {
     setFormError(null)
@@ -38,8 +40,9 @@ export function LoginPage() {
     <main className="bg-muted flex min-h-screen items-center justify-center p-4">
       <Card className="w-full max-w-sm">
         <CardHeader>
+          <Logo className="mb-3 h-11 self-start" />
           <CardTitle>FLP Admin</CardTitle>
-          <CardDescription>Log in to manage courses, classes and students.</CardDescription>
+          <CardDescription>Admins and teachers log in here.</CardDescription>
         </CardHeader>
         <CardContent>
           {status === 'loading' ? (
@@ -60,7 +63,7 @@ export function LoginPage() {
             <form onSubmit={onSubmit} noValidate className="space-y-4">
               {status === 'notAuthorized' && (
                 <p role="alert" className="bg-destructive/10 text-destructive rounded-md p-3 text-sm">
-                  Not authorized. This account does not have admin access.
+                  Not authorized. This account isn’t an FLP admin or an active teacher.
                 </p>
               )}
               {formError && (

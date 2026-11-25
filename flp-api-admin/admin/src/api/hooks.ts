@@ -1,0 +1,464 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { apiFetch } from '@/lib/api'
+import type {
+  Batch,
+  BatchDetail,
+  BatchStatus,
+  ChatMessage,
+  ClassRecording,
+  StaffMe,
+  Teacher,
+  TeacherRow,
+  AdminCourse,
+  AdminCourseRow,
+  AdminDoubt,
+  AdminEnrollment,
+  AdminLesson,
+  AdminLiveClass,
+  AdminOrder,
+  AdminSection,
+  AdminStudent,
+  Category,
+  Dashboard,
+  DoubtThread,
+  OrderStatus,
+} from './types'
+
+const json = (method: string, body?: unknown): RequestInit =>
+  body === undefined ? { method } : { method, body: JSON.stringify(body) }
+
+export const keys = {
+  dashboard: ['dashboard'] as const,
+  categories: ['categories'] as const,
+  courses: ['admin-courses'] as const,
+  course: (id: string) => ['admin-course', id] as const,
+  live: (scope?: 'upcoming' | 'past' | 'all') => ['admin-live', scope ?? 'default'] as const,
+  students: (search: string) => ['admin-students', search] as const,
+  student: (id: string) => ['admin-student', id] as const,
+  orders: (status?: OrderStatus) => ['admin-orders', status ?? 'all'] as const,
+  doubts: (status?: 'open' | 'answered') => ['admin-doubts', status ?? 'all'] as const,
+  doubt: (id: string) => ['doubt', id] as const,
+  staffMe: ['staff-me'] as const,
+  teachers: ['teachers'] as const,
+  adminBatches: ['admin-batches'] as const,
+  staffBatches: ['staff-batches'] as const,
+  staffBatch: (id: string) => ['staff-batch', id] as const,
+  messages: (batchId: string) => ['batch-messages', batchId] as const,
+  staffLive: (scope: 'upcoming' | 'past') => ['staff-live', scope] as const,
+  recordings: (classId: string) => ['recordings', classId] as const,
+}
+
+export function useDashboard() {
+  return useQuery({ queryKey: keys.dashboard, queryFn: () => apiFetch<Dashboard>('/v1/admin/dashboard') })
+}
+
+export function useCategories() {
+  return useQuery({ queryKey: keys.categories, queryFn: () => apiFetch<Category[]>('/v1/categories') })
+}
+
+export function useAdminCourses() {
+  return useQuery({ queryKey: keys.courses, queryFn: () => apiFetch<AdminCourseRow[]>('/v1/admin/courses') })
+}
+
+export function useAdminCourse(id: string) {
+  return useQuery({ queryKey: keys.course(id), queryFn: () => apiFetch<AdminCourse>(`/v1/admin/courses/${id}`) })
+}
+
+export type CourseInput = Partial<
+  Pick<
+    AdminCourse,
+    | 'title'
+    | 'slug'
+    | 'categoryId'
+    | 'shortDescription'
+    | 'description'
+    | 'instructorName'
+    | 'teacherId'
+    | 'pricePaise'
+    | 'validityDays'
+    | 'status'
+  >
+>
+
+export function useCreateCourse() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: CourseInput) => apiFetch<AdminCourse>('/v1/admin/courses', json('POST', body)),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.courses }),
+  })
+}
+
+// Every curriculum and course edit refreshes the editor and the course list.
+function useCourseMutation<V>(courseId: string, request: (vars: V) => Promise<unknown>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: request,
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: keys.course(courseId) })
+      client.invalidateQueries({ queryKey: keys.courses })
+    },
+  })
+}
+
+export function useUpdateCourse(courseId: string) {
+  return useCourseMutation(courseId, (body: CourseInput) =>
+    apiFetch<AdminCourse>(`/v1/admin/courses/${courseId}`, json('PATCH', body)),
+  )
+}
+
+export function useAddSection(courseId: string) {
+  return useCourseMutation(courseId, (title: string) =>
+    apiFetch<AdminSection>(`/v1/admin/courses/${courseId}/sections`, json('POST', { title })),
+  )
+}
+
+export function useRenameSection(courseId: string) {
+  return useCourseMutation(courseId, ({ id, title }: { id: string; title: string }) =>
+    apiFetch(`/v1/admin/sections/${id}`, json('PATCH', { title })),
+  )
+}
+
+export function useDeleteSection(courseId: string) {
+  return useCourseMutation(courseId, (id: string) => apiFetch(`/v1/admin/sections/${id}`, { method: 'DELETE' }))
+}
+
+export function useReorderSections(courseId: string) {
+  return useCourseMutation(courseId, (sectionIds: string[]) =>
+    apiFetch(`/v1/admin/courses/${courseId}/sections/order`, json('PUT', { sectionIds })),
+  )
+}
+
+export type LessonInput = Partial<Omit<AdminLesson, 'id' | 'sortOrder'>>
+
+export function useAddLesson(courseId: string) {
+  return useCourseMutation(courseId, ({ sectionId, lesson }: { sectionId: string; lesson: LessonInput }) =>
+    apiFetch<AdminLesson>(`/v1/admin/sections/${sectionId}/lessons`, json('POST', lesson)),
+  )
+}
+
+export function useUpdateLesson(courseId: string) {
+  return useCourseMutation(courseId, ({ id, lesson }: { id: string; lesson: LessonInput }) =>
+    apiFetch<AdminLesson>(`/v1/admin/lessons/${id}`, json('PATCH', lesson)),
+  )
+}
+
+export function useDeleteLesson(courseId: string) {
+  return useCourseMutation(courseId, (id: string) => apiFetch(`/v1/admin/lessons/${id}`, { method: 'DELETE' }))
+}
+
+export function useReorderLessons(courseId: string) {
+  return useCourseMutation(courseId, ({ sectionId, lessonIds }: { sectionId: string; lessonIds: string[] }) =>
+    apiFetch(`/v1/admin/sections/${sectionId}/lessons/order`, json('PUT', { lessonIds })),
+  )
+}
+
+export function useAdminLiveClasses(scope?: 'upcoming' | 'past' | 'all', enabled = true) {
+  return useQuery({
+    enabled,
+    queryKey: keys.live(scope),
+    queryFn: () => apiFetch<AdminLiveClass[]>(`/v1/admin/live-classes${scope ? `?scope=${scope}` : ''}`),
+  })
+}
+
+export interface LiveClassInput {
+  title: string
+  description: string
+  teacherId: string
+  startsAt: string
+  durationMinutes: number
+  courseId: string | null
+  batchId?: string | null
+  pricePaise: number | null
+  // Create the Zoom meeting through FLP's Zoom account.
+  autoZoom: boolean
+  zoomMeetingId?: string | null
+  zoomPasscode?: string | null
+}
+
+function useLiveMutation<V, R = unknown>(request: (vars: V) => Promise<R>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: request,
+    onSuccess: () => {
+      for (const key of ['admin-live', 'staff-live', 'staff-batch', 'staff-batches', 'admin-batches']) {
+        client.invalidateQueries({ queryKey: [key] })
+      }
+      client.invalidateQueries({ queryKey: keys.dashboard })
+    },
+  })
+}
+
+export const useCreateLiveClass = () =>
+  useLiveMutation((body: LiveClassInput) => apiFetch<AdminLiveClass>('/v1/admin/live-classes', json('POST', body)))
+
+export const useUpdateLiveClass = () =>
+  useLiveMutation(({ id, body }: { id: string; body: Partial<LiveClassInput> }) =>
+    apiFetch<AdminLiveClass>(`/v1/admin/live-classes/${id}`, json('PATCH', body)),
+  )
+
+export const useCancelLiveClass = () =>
+  useLiveMutation((id: string) => apiFetch<AdminLiveClass>(`/v1/admin/live-classes/${id}/cancel`, { method: 'POST' }))
+
+export function useStudents(search: string) {
+  return useQuery({
+    queryKey: keys.students(search),
+    queryFn: () => {
+      const params = new URLSearchParams({ page: '1' })
+      if (search) params.set('search', search)
+      return apiFetch<{ items: AdminStudent[]; total: number }>(`/v1/admin/students?${params.toString()}`)
+    },
+  })
+}
+
+export function useAddStudent() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { phone: string; fullName: string; email: string | null }) =>
+      apiFetch<AdminStudent>('/v1/admin/students', json('POST', body)),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['admin-students'] }),
+  })
+}
+
+export function useStudent(id: string) {
+  return useQuery({
+    queryKey: keys.student(id),
+    queryFn: () =>
+      apiFetch<{ student: AdminStudent; enrollments: AdminEnrollment[]; orders: AdminOrder[] }>(`/v1/admin/students/${id}`),
+  })
+}
+
+function useStudentMutation<V>(studentId: string, request: (vars: V) => Promise<unknown>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: request,
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: keys.student(studentId) })
+      client.invalidateQueries({ queryKey: ['admin-students'] })
+      client.invalidateQueries({ queryKey: keys.dashboard })
+    },
+  })
+}
+
+export const useUpdateStudent = (studentId: string) =>
+  useStudentMutation(studentId, (body: { status?: 'active' | 'blocked'; fullName?: string }) =>
+    apiFetch<AdminStudent>(`/v1/admin/students/${studentId}`, json('PATCH', body)),
+  )
+
+export const useGrantAccess = (studentId: string) =>
+  useStudentMutation(
+    studentId,
+    (body: ({ courseId: string } | { liveClassId: string }) & { expiresAt: string | null }) =>
+      apiFetch<AdminEnrollment>(`/v1/admin/students/${studentId}/enrollments`, json('POST', body)),
+  )
+
+export const useRevokeAccess = (studentId: string) =>
+  useStudentMutation(studentId, (enrollmentId: string) =>
+    apiFetch(`/v1/admin/enrollments/${enrollmentId}`, { method: 'DELETE' }),
+  )
+
+export function useAdminOrders(status?: OrderStatus) {
+  return useQuery({
+    queryKey: keys.orders(status),
+    queryFn: () =>
+      apiFetch<{ items: AdminOrder[]; total: number; totals: { paidPaise: number; paidCount: number } }>(
+        `/v1/admin/orders${status ? `?status=${status}` : ''}`,
+      ),
+  })
+}
+
+export function useAdminDoubts(status?: 'open' | 'answered') {
+  return useQuery({
+    queryKey: keys.doubts(status),
+    queryFn: () => apiFetch<AdminDoubt[]>(`/v1/admin/doubts${status ? `?status=${status}` : ''}`),
+  })
+}
+
+export function useDoubtThread(id: string) {
+  return useQuery({ queryKey: keys.doubt(id), queryFn: () => apiFetch<DoubtThread>(`/v1/doubts/${id}`) })
+}
+
+export function useAnswerDoubt(id: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: string) => apiFetch(`/v1/doubts/${id}/replies`, json('POST', { body })),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: keys.doubt(id) })
+      client.invalidateQueries({ queryKey: ['admin-doubts'] })
+      client.invalidateQueries({ queryKey: keys.dashboard })
+    },
+  })
+}
+
+// --- Who is logged in (admin or teacher), and whether Zoom is connected ---
+
+export function useStaffMe() {
+  return useQuery({ queryKey: keys.staffMe, queryFn: () => apiFetch<StaffMe>('/v1/staff/me'), staleTime: 60_000 })
+}
+
+// --- Teachers (admin) ---
+
+export function useTeachers(onlyActive = false) {
+  return useQuery({
+    queryKey: [...keys.teachers, onlyActive ? 'active' : 'all'],
+    queryFn: () => apiFetch<TeacherRow[]>(`/v1/admin/teachers${onlyActive ? '?status=active' : ''}`),
+  })
+}
+
+export interface TeacherInput {
+  fullName: string
+  email: string | null
+  phone: string | null
+  headline: string
+  bio: string
+  photoUrl: string | null
+  zoomUser: string | null
+  status?: 'active' | 'inactive'
+}
+
+export function useSaveTeacher() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, body }: { id?: string; body: Partial<TeacherInput> }) =>
+      id
+        ? apiFetch<Teacher>(`/v1/admin/teachers/${id}`, json('PATCH', body))
+        : apiFetch<Teacher>('/v1/admin/teachers', json('POST', body)),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: keys.teachers })
+      client.invalidateQueries({ queryKey: keys.courses })
+      client.invalidateQueries({ queryKey: ['admin-live'] })
+    },
+  })
+}
+
+// --- Batches ---
+
+export function useAdminBatches() {
+  return useQuery({ queryKey: keys.adminBatches, queryFn: () => apiFetch<Batch[]>('/v1/admin/batches') })
+}
+
+export function useStaffBatches() {
+  return useQuery({ queryKey: keys.staffBatches, queryFn: () => apiFetch<Batch[]>('/v1/staff/batches'), refetchInterval: 15_000 })
+}
+
+export function useStaffBatch(id: string) {
+  return useQuery({ queryKey: keys.staffBatch(id), queryFn: () => apiFetch<BatchDetail>(`/v1/staff/batches/${id}`) })
+}
+
+export interface BatchInput {
+  name: string
+  description: string
+  courseId: string | null
+  teacherId: string
+  startsOn: string
+  endsOn: string | null
+  capacity: number | null
+  status?: BatchStatus
+}
+
+function useBatchMutation<V, R = unknown>(request: (vars: V) => Promise<R>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: request,
+    onSuccess: () => {
+      for (const key of [keys.adminBatches, keys.staffBatches, ['staff-batch'], ['admin-live'], ['staff-live']]) {
+        client.invalidateQueries({ queryKey: key })
+      }
+    },
+  })
+}
+
+export const useSaveBatch = () =>
+  useBatchMutation(({ id, body }: { id?: string; body: Partial<BatchInput> }) =>
+    id ? apiFetch<Batch>(`/v1/admin/batches/${id}`, json('PATCH', body)) : apiFetch<Batch>('/v1/admin/batches', json('POST', body)),
+  )
+
+export const useAddBatchMember = (batchId: string) =>
+  useBatchMutation((userId: string) => apiFetch(`/v1/admin/batches/${batchId}/members`, json('POST', { userId })))
+
+export const useRemoveBatchMember = (batchId: string) =>
+  useBatchMutation((userId: string) => apiFetch(`/v1/admin/batches/${batchId}/members/${userId}`, { method: 'DELETE' }))
+
+export interface SessionsInput {
+  title: string
+  description: string
+  startsAt: string
+  durationMinutes: number
+  repeat?: { weekdays: number[]; count: number }
+  autoZoom: boolean
+}
+
+export const useAddSessions = (batchId: string) =>
+  useBatchMutation((body: SessionsInput) =>
+    apiFetch<AdminLiveClass[]>(`/v1/staff/batches/${batchId}/sessions`, json('POST', body)),
+  )
+
+// --- Batch chat (teacher view: sees every message) ---
+
+export function useBatchMessages(batchId: string) {
+  return useQuery({
+    queryKey: keys.messages(batchId),
+    queryFn: () => apiFetch<ChatMessage[]>(`/v1/staff/batches/${batchId}/messages`),
+    refetchInterval: 5_000,
+  })
+}
+
+export interface SendMessageInput {
+  body: string
+  kind?: 'announcement' | 'to_student'
+  recipientId?: string
+  replyToId?: string
+}
+
+export function useSendMessage(batchId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: SendMessageInput) => apiFetch<ChatMessage>(`/v1/staff/batches/${batchId}/messages`, json('POST', body)),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.messages(batchId) }),
+  })
+}
+
+export function useDeleteMessage(batchId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => apiFetch(`/v1/staff/messages/${id}`, { method: 'DELETE' }),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.messages(batchId) }),
+  })
+}
+
+export function useMarkBatchRead(batchId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiFetch(`/v1/staff/batches/${batchId}/read`, { method: 'POST' }),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.staffBatches }),
+  })
+}
+
+// --- Running a class (teacher of the class, or admin) ---
+
+export function useStaffLiveClasses(scope: 'upcoming' | 'past' = 'upcoming', enabled = true) {
+  return useQuery({
+    enabled,
+    queryKey: keys.staffLive(scope),
+    queryFn: () => apiFetch<AdminLiveClass[]>(`/v1/staff/live-classes?scope=${scope}`),
+    refetchInterval: 30_000,
+  })
+}
+
+export const useStartClass = () =>
+  useMutation({ mutationFn: (id: string) => apiFetch<{ startUrl: string }>(`/v1/staff/live-classes/${id}/start`) })
+
+export const useExtendClass = () =>
+  useLiveMutation(({ id, minutes }: { id: string; minutes: number }) =>
+    apiFetch<AdminLiveClass>(`/v1/staff/live-classes/${id}/extend`, json('POST', { minutes })),
+  )
+
+export const useEndClass = () =>
+  useLiveMutation((id: string) => apiFetch<AdminLiveClass>(`/v1/staff/live-classes/${id}/end`, { method: 'POST' }))
+
+export function useClassRecordings(classId: string, enabled = true) {
+  return useQuery({
+    queryKey: keys.recordings(classId),
+    queryFn: () => apiFetch<ClassRecording[]>(`/v1/staff/live-classes/${classId}/recordings`),
+    enabled,
+  })
+}

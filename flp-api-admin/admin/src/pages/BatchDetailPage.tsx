@@ -1,0 +1,362 @@
+import { ArrowLeft, CalendarPlus, Plus, UserMinus } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
+import { Link, useParams } from 'react-router'
+import { toast } from 'sonner'
+import { useAddBatchMember, useAddSessions, useRemoveBatchMember, useStaffBatch, useStaffMe, useStudents } from '@/api/hooks'
+import type { AdminLiveClass, BatchDetail } from '@/api/types'
+import { useAuth } from '@/auth/AuthProvider'
+import { ChatPanel } from '@/components/ChatPanel'
+import { ClassActions } from '@/components/ClassActions'
+import { ConfirmButton } from '@/components/ConfirmButton'
+import { Field } from '@/components/Field'
+import { PageHeader } from '@/components/PageHeader'
+import { ErrorState, LoadingRows } from '@/components/States'
+import { StatusBadge } from '@/components/StatusBadge'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { errorMessage } from '@/lib/error-message'
+import { formatIstDate, formatIstDay, formatIstTime, formatPhone, fromIstInput } from '@/lib/format'
+import { useNow } from '@/lib/use-now'
+import { cn } from '@/lib/utils'
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+function SessionsForm({ batchId, onDone }: { batchId: string; onDone: () => void }) {
+  const staff = useStaffMe()
+  const add = useAddSessions(batchId)
+  const [title, setTitle] = useState('')
+  const [startsAt, setStartsAt] = useState('')
+  const [duration, setDuration] = useState('60')
+  const [weekly, setWeekly] = useState(false)
+  const [days, setDays] = useState<number[]>([])
+  const [count, setCount] = useState('8')
+  const [autoZoom, setAutoZoom] = useState<boolean | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const zoom = autoZoom ?? Boolean(staff.data?.zoomConnected)
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    const start = fromIstInput(startsAt)
+    if (title.trim().length < 3) return setError('Give the class a title')
+    if (!start) return setError('Pick the date and time of the first class')
+    const minutes = Number(duration)
+    if (!Number.isInteger(minutes) || minutes < 15) return setError('A class is at least 15 minutes')
+    const total = Number(count)
+    if (weekly && (!days.length || !Number.isInteger(total) || total < 1 || total > 60)) {
+      return setError('Pick the days, and between 1 and 60 classes')
+    }
+    setError(null)
+    add.mutate(
+      {
+        title: title.trim(),
+        description: '',
+        startsAt: start,
+        durationMinutes: minutes,
+        repeat: weekly ? { weekdays: days, count: total } : undefined,
+        autoZoom: zoom,
+      },
+      {
+        onSuccess: (created) => {
+          toast.success(created.length === 1 ? 'Class scheduled' : `${created.length} classes scheduled`)
+          onDone()
+        },
+        onError: (err) => setError(errorMessage(err)),
+      },
+    )
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <DialogHeader>
+        <DialogTitle>Add classes</DialogTitle>
+        <DialogDescription>Students in the batch can join from 10 minutes before the start until the end time.</DialogDescription>
+      </DialogHeader>
+      <Field id="session-title" label="Class title">
+        <Input id="session-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Pricing your product" maxLength={150} />
+      </Field>
+      <div className="grid grid-cols-2 gap-4">
+        <Field id="session-starts" label={weekly ? 'First class (IST)' : 'Starts at (IST)'}>
+          <Input id="session-starts" type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} />
+        </Field>
+        <Field id="session-duration" label="Duration (minutes)">
+          <Input id="session-duration" inputMode="numeric" value={duration} onChange={(e) => setDuration(e.target.value)} />
+        </Field>
+      </div>
+      <div className="flex items-center gap-3">
+        <Switch id="session-weekly" checked={weekly} onCheckedChange={setWeekly} />
+        <Label htmlFor="session-weekly">Repeat every week</Label>
+      </div>
+      {weekly ? (
+        <div className="space-y-3 rounded-md border p-3">
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Days of the week">
+            {WEEKDAYS.map((label, day) => {
+              const on = days.includes(day)
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setDays((d) => (on ? d.filter((x) => x !== day) : [...d, day].sort()))}
+                  className={cn(
+                    'h-8 w-11 rounded-md border text-[13px] font-medium',
+                    on ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted',
+                  )}
+                >
+                  {label}
+                </button>
+              )
+            })}
+          </div>
+          <Field id="session-count" label="Number of classes">
+            <Input id="session-count" inputMode="numeric" value={count} onChange={(e) => setCount(e.target.value)} className="w-24" />
+          </Field>
+        </div>
+      ) : null}
+      <div className="flex items-center gap-3">
+        <Switch id="session-zoom" checked={zoom} onCheckedChange={setAutoZoom} />
+        <Label htmlFor="session-zoom">Create the Zoom meetings automatically</Label>
+      </div>
+      {!staff.data?.zoomConnected ? (
+        <p className="text-muted-foreground text-xs">Zoom isn’t connected yet; add the Zoom keys to api/.env to create meetings from here.</p>
+      ) : null}
+      {error ? <p className="text-destructive text-sm">{error}</p> : null}
+      <DialogFooter>
+        <Button type="submit" disabled={add.isPending}>
+          {weekly ? 'Schedule classes' : 'Schedule class'}
+        </Button>
+      </DialogFooter>
+    </form>
+  )
+}
+
+function SessionRow({ c }: { c: AdminLiveClass }) {
+  return (
+    <TableRow>
+      <TableCell>
+        <p className="font-medium">{c.title}</p>
+        <p className="text-muted-foreground text-xs">{c.zoomMeetingId ? `Zoom ${c.zoomMeetingId}` : 'No Zoom meeting yet'}</p>
+      </TableCell>
+      <TableCell className="text-sm">
+        {formatIstDay(c.startsAt)}, {formatIstTime(c.startsAt)}
+        <p className="text-muted-foreground text-xs">
+          until {formatIstTime(c.endsAt)}
+          {c.extendedMinutes ? ` (extended ${c.extendedMinutes} min)` : ''}
+        </p>
+      </TableCell>
+      <TableCell>
+        <StatusBadge value={c.status} />
+      </TableCell>
+      <TableCell className="text-sm">{c.recordingCount ? `${c.recordingCount} saved` : <span className="text-muted-foreground">—</span>}</TableCell>
+      <TableCell>
+        <ClassActions liveClass={c} compact />
+      </TableCell>
+    </TableRow>
+  )
+}
+
+function ClassesTab({ detail }: { detail: BatchDetail }) {
+  const [open, setOpen] = useState(false)
+  const now = useNow()
+  const upcoming = detail.sessions.filter((s) => new Date(s.endsAt).getTime() > now && s.status !== 'ended' && s.status !== 'cancelled')
+  const past = detail.sessions.filter((s) => !upcoming.includes(s)).reverse()
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <p className="text-muted-foreground text-sm">
+          {upcoming.length} coming up, {past.length} done. Classes end on time unless you add minutes.
+        </p>
+        <Button onClick={() => setOpen(true)}>
+          <CalendarPlus className="size-4" /> Add classes
+        </Button>
+      </div>
+      {[
+        { title: 'Coming up', rows: upcoming },
+        { title: 'Earlier', rows: past },
+      ].map(({ title, rows }) =>
+        rows.length ? (
+          <div key={title}>
+            <h2 className="mb-2 text-[13px] font-semibold">{title}</h2>
+            <div className="bg-card overflow-hidden rounded-[10px] border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Class</TableHead>
+                    <TableHead>When (IST)</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Recording</TableHead>
+                    <TableHead className="w-[300px]" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((c) => (
+                    <SessionRow key={c.id} c={c} />
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </div>
+        ) : null,
+      )}
+      {!detail.sessions.length ? <p className="text-muted-foreground py-10 text-center text-sm">No classes yet. Add the batch’s timetable.</p> : null}
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-lg">{open ? <SessionsForm batchId={detail.batch.id} onDone={() => setOpen(false)} /> : null}</DialogContent>
+      </Dialog>
+    </div>
+  )
+}
+
+function AddStudent({ batchId, memberIds }: { batchId: string; memberIds: Set<string> }) {
+  const [search, setSearch] = useState('')
+  const students = useStudents(search.trim())
+  const add = useAddBatchMember(batchId)
+  const found = (students.data?.items ?? []).filter((s) => !memberIds.has(s.id)).slice(0, 6)
+
+  return (
+    <div className="bg-card rounded-[10px] border p-4">
+      <Label htmlFor="member-search" className="mb-2 block">
+        Add a student
+      </Label>
+      <Input id="member-search" placeholder="Search by name or mobile number" value={search} onChange={(e) => setSearch(e.target.value)} />
+      {search.trim() ? (
+        <ul className="mt-2 divide-y">
+          {found.map((s) => (
+            <li key={s.id} className="flex items-center justify-between py-2 text-sm">
+              <span>
+                {s.fullName ?? 'No name yet'} <span className="text-muted-foreground">{formatPhone(s.phone)}</span>
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={add.isPending}
+                onClick={() =>
+                  add.mutate(s.id, {
+                    onSuccess: () => toast.success(`${s.fullName ?? 'Student'} added to the batch`),
+                    onError: (err) => toast.error(errorMessage(err)),
+                  })
+                }
+              >
+                <Plus className="size-3.5" /> Add
+              </Button>
+            </li>
+          ))}
+          {!found.length && !students.isPending ? <li className="text-muted-foreground py-2 text-sm">No matching students.</li> : null}
+        </ul>
+      ) : null}
+    </div>
+  )
+}
+
+function StudentsTab({ detail, isAdmin }: { detail: BatchDetail; isAdmin: boolean }) {
+  const remove = useRemoveBatchMember(detail.batch.id)
+  const memberIds = new Set(detail.members.map((m) => m.id))
+  return (
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="bg-card overflow-hidden rounded-[10px] border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Student</TableHead>
+              <TableHead>Mobile</TableHead>
+              <TableHead>Joined the batch</TableHead>
+              {isAdmin ? <TableHead className="w-12" /> : null}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {detail.members.map((m) => (
+              <TableRow key={m.id}>
+                <TableCell className="font-medium">{m.fullName ?? 'No name yet'}</TableCell>
+                <TableCell className="text-sm">{formatPhone(m.phone)}</TableCell>
+                <TableCell className="text-muted-foreground text-sm">{formatIstDate(m.addedAt)}</TableCell>
+                {isAdmin ? (
+                  <TableCell>
+                    <ConfirmButton
+                      trigger={
+                        <Button variant="ghost" size="icon" aria-label={`Remove ${m.fullName ?? 'student'}`}>
+                          <UserMinus className="text-destructive size-4" />
+                        </Button>
+                      }
+                      title={`Remove ${m.fullName ?? 'this student'} from the batch?`}
+                      description="They lose the batch’s classes, recordings and chat. Course access they bought stays."
+                      confirmLabel="Remove student"
+                      onConfirm={() => remove.mutate(m.id, { onError: (err) => toast.error(errorMessage(err)) })}
+                    />
+                  </TableCell>
+                ) : null}
+              </TableRow>
+            ))}
+            {!detail.members.length ? (
+              <TableRow>
+                <TableCell colSpan={4} className="text-muted-foreground py-8 text-center text-sm">
+                  No students in this batch yet.
+                </TableCell>
+              </TableRow>
+            ) : null}
+          </TableBody>
+        </Table>
+      </div>
+      {isAdmin ? (
+        detail.batch.capacity && detail.members.length >= detail.batch.capacity ? (
+          <p className="text-muted-foreground text-sm">The batch is full ({detail.batch.capacity} seats).</p>
+        ) : (
+          <AddStudent batchId={detail.batch.id} memberIds={memberIds} />
+        )
+      ) : null}
+    </div>
+  )
+}
+
+export function BatchDetailPage() {
+  const { id = '' } = useParams()
+  const { status } = useAuth()
+  const detail = useStaffBatch(id)
+
+  if (detail.isPending) return <LoadingRows rows={6} />
+  if (detail.isError) return <ErrorState error={detail.error} onRetry={() => detail.refetch()} />
+  const { batch, members } = detail.data
+  const facts = [
+    ['Course', batch.course?.title ?? 'None'],
+    ['Teacher', batch.teacher.fullName],
+    ['Students', batch.capacity ? `${members.length} of ${batch.capacity}` : String(members.length)],
+    ['Started', formatIstDate(batch.startsOn)],
+  ]
+
+  return (
+    <>
+      <Link to="/batches" className="text-muted-foreground mb-3 inline-flex items-center gap-1 text-sm hover:underline">
+        <ArrowLeft className="size-4" /> All batches
+      </Link>
+      <PageHeader title={batch.name} actions={<StatusBadge value={batch.status} />}>
+        <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-1 text-[13px]">
+          {facts.map(([label, value]) => (
+            <div key={label} className="flex gap-1.5">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="font-medium">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </PageHeader>
+      <Tabs defaultValue="chat">
+        <TabsList className="mb-5">
+          <TabsTrigger value="chat">Chat</TabsTrigger>
+          <TabsTrigger value="classes">Classes</TabsTrigger>
+          <TabsTrigger value="students">Students</TabsTrigger>
+        </TabsList>
+        <TabsContent value="chat">
+          <ChatPanel batchId={batch.id} members={members} />
+        </TabsContent>
+        <TabsContent value="classes">
+          <ClassesTab detail={detail.data} />
+        </TabsContent>
+        <TabsContent value="students">
+          <StudentsTab detail={detail.data} isAdmin={status === 'admin'} />
+        </TabsContent>
+      </Tabs>
+    </>
+  )
+}

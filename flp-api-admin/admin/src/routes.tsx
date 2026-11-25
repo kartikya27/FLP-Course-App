@@ -1,26 +1,47 @@
 import { Navigate, type RouteObject } from 'react-router'
 import { AppLayout } from '@/components/AppLayout'
-import { RequireAdmin } from '@/components/RequireAdmin'
+import { HomeRoute } from '@/components/HomeRoute'
+import { AdminOnly, RequireStaff } from '@/components/RequireStaff'
+import { BatchDetailPage } from '@/pages/BatchDetailPage'
+import { BatchesPage } from '@/pages/BatchesPage'
+import { CourseEditorPage } from '@/pages/CourseEditorPage'
 import { CoursesPage } from '@/pages/CoursesPage'
-import { DashboardPage } from '@/pages/DashboardPage'
+import { DoubtsPage } from '@/pages/DoubtsPage'
+import { DoubtThreadPage } from '@/pages/DoubtThreadPage'
 import { LiveClassesPage } from '@/pages/LiveClassesPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { OrdersPage } from '@/pages/OrdersPage'
+import { StudentDetailPage } from '@/pages/StudentDetailPage'
 import { StudentsPage } from '@/pages/StudentsPage'
+import { TeachersPage } from '@/pages/TeachersPage'
+import { TeachingPage } from '@/pages/TeachingPage'
 
 export const appRoutes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
   {
-    element: <RequireAdmin />,
+    element: <RequireStaff />,
     children: [
       {
         element: <AppLayout />,
         children: [
-          { index: true, element: <DashboardPage /> },
-          { path: 'courses', element: <CoursesPage /> },
+          { index: true, element: <HomeRoute /> },
+          { path: 'teaching', element: <TeachingPage /> },
           { path: 'live-classes', element: <LiveClassesPage /> },
-          { path: 'students', element: <StudentsPage /> },
-          { path: 'orders', element: <OrdersPage /> },
+          { path: 'batches', element: <BatchesPage /> },
+          { path: 'batches/:id', element: <BatchDetailPage /> },
+          {
+            element: <AdminOnly />,
+            children: [
+              { path: 'courses', element: <CoursesPage /> },
+              { path: 'courses/:id', element: <CourseEditorPage /> },
+              { path: 'teachers', element: <TeachersPage /> },
+              { path: 'students', element: <StudentsPage /> },
+              { path: 'students/:id', element: <StudentDetailPage /> },
+              { path: 'orders', element: <OrdersPage /> },
+              { path: 'doubts', element: <DoubtsPage /> },
+              { path: 'doubts/:id', element: <DoubtThreadPage /> },
+            ],
+          },
         ],
       },
     ],

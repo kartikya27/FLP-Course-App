@@ -1,4 +1,4 @@
-import type { CourseCard, CourseDetail, DoubtDetail, LiveClass, MyCourse } from '../../src/api/types';
+import type { Batch, BatchMessage, CourseCard, CourseDetail, DoubtDetail, LiveClass, MyCourse } from '../../src/api/types';
 
 export function courseCard(overrides: Partial<CourseCard> = {}): CourseCard {
   return {
@@ -105,6 +105,45 @@ export function doubtDetail(overrides: Partial<DoubtDetail> = {}): DoubtDetail {
       { id: 'r1', body: 'Same question here', author: { displayName: 'Ravi', isStaff: false }, isMine: false, createdAt: '2026-10-29T09:30:00.000Z' },
       { id: 'r2', body: 'Start with lesson two.', author: { displayName: 'Meera Kapoor', isStaff: true }, isMine: false, createdAt: '2026-10-29T10:00:00.000Z' },
     ],
+    ...overrides,
+  };
+}
+
+export function batch(overrides: Partial<Batch> = {}): Batch {
+  return {
+    id: 'batch-1',
+    name: 'Home Business — Evening Batch',
+    description: 'Live classes Mon, Wed and Fri at 7:30 PM.',
+    course: { id: 'course-1', slug: 'start-your-home-business', title: 'Start Your Home Business' },
+    teacher: { id: 't1', fullName: 'Meera Kapoor', headline: 'Business coach', photoUrl: null },
+    startsOn: '2026-11-18',
+    endsOn: null,
+    status: 'active',
+    nextClass: {
+      id: 'live-2',
+      title: 'Class 2: Pricing your product',
+      startsAt: '2026-11-25T14:00:00.000Z',
+      endsAt: '2026-11-25T15:00:00.000Z',
+      status: 'live',
+      canJoin: true,
+      recordingCount: 0,
+    },
+    unreadCount: 2,
+    lastMessage: { body: 'Class 2 has started.', at: '2026-11-25T14:02:00.000Z', fromTeacher: true },
+    ...overrides,
+  };
+}
+
+export function batchMessage(overrides: Partial<BatchMessage> = {}): BatchMessage {
+  return {
+    id: 'm1',
+    kind: 'announcement',
+    body: 'Week 1 notes: https://flpworldwide.com/notes/week-1',
+    createdAt: '2026-11-25T10:00:00.000Z',
+    mine: false,
+    isPrivate: false,
+    sender: { name: 'Meera Kapoor', isTeacher: true },
+    replyTo: null,
     ...overrides,
   };
 }

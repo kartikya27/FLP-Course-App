@@ -159,7 +159,7 @@ export const learningRoutes: FastifyPluginAsyncZod<{ db: Db; playback?: Playback
       if (!playback) {
         throw new AppError(503, 'PLAYBACK_NOT_CONFIGURED', 'Video playback is not set up yet');
       }
-      return playback(lesson);
+      return playback(lesson.bunnyVideoId);
     },
   );
 

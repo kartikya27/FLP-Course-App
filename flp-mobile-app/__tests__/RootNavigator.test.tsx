@@ -57,7 +57,7 @@ describe('RootNavigator', () => {
     await renderWithStatus('ready');
 
     expect(await screen.findByText('Hi, Asha')).toBeOnTheScreen();
-    for (const tab of ['Home', 'My Courses', 'Live', 'Doubts', 'Account']) {
+    for (const tab of ['Home', 'My Courses', 'Live', 'Batches', 'Account']) {
       expect(screen.getByRole('button', { name: new RegExp(tab) })).toBeOnTheScreen();
     }
   });

@@ -1,21 +1,20 @@
 import { MessageCircleQuestion } from 'lucide-react-native';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { useMyCourses } from '../../api/hooks';
-import type { TabScreenProps } from '../../navigation/types';
+import type { AppScreenProps } from '../../navigation/types';
 import { Card } from '../../ui/Card';
 import { CourseCover } from '../../ui/CourseCover';
 import { Screen } from '../../ui/Screen';
 import { EmptyState, ErrorView, LoadingView } from '../../ui/StateViews';
-import { colors, typography } from '../../ui/theme';
+import { colors } from '../../ui/theme';
 
 // Doubts live inside each course (public Q&A), so this tab starts from the student's courses.
-export function DoubtsHomeScreen({ navigation }: TabScreenProps<'Doubts'>) {
+export function DoubtsHomeScreen({ navigation }: AppScreenProps<'DoubtsHome'>) {
   const myCourses = useMyCourses();
 
   return (
-    <Screen padded={false} background={colors.background}>
+    <Screen padded={false} background={colors.background} edges={[]}>
       <View style={styles.header}>
-        <Text style={typography.display}>Doubts</Text>
         <Text style={styles.subtitle}>Ask questions and learn from answers in each course.</Text>
       </View>
       {myCourses.isPending ? (

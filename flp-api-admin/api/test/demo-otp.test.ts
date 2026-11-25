@@ -25,7 +25,7 @@ describe('demo OTP login, when disabled', () => {
     const res = await ctx.app.inject({ method: 'GET', url: '/v1/auth/options' });
 
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ demoOtp: false });
+    expect(res.json()).toEqual({ demoOtp: false, demoStaff: false });
   });
 
   it('hides the demo endpoint', async () => {
@@ -37,7 +37,7 @@ describe('demo OTP login, when disabled', () => {
 
   it('rejects demo tokens', async () => {
     const id = await createAuthUser(ctx.db);
-    const token = await createDemoAuth({ code: '123456', secret: TEST_DEMO_SECRET }).issueToken({
+    const token = await createDemoAuth({ secret: TEST_DEMO_SECRET }).issueToken({
       id,
       phone: '+919876543210',
     });
@@ -71,7 +71,7 @@ describe('demo OTP login, when enabled', () => {
   it('tells the app to skip the SMS', async () => {
     const res = await ctx.app.inject({ method: 'GET', url: '/v1/auth/options' });
 
-    expect(res.json()).toEqual({ demoOtp: true });
+    expect(res.json()).toEqual({ demoOtp: true, demoStaff: false });
   });
 
   it('logs in a new number with the demo code and creates the student', async () => {

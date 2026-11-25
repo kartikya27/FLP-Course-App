@@ -4,7 +4,7 @@ import { HomeScreen } from '../src/screens/home/HomeScreen';
 import { MyCoursesScreen } from '../src/screens/learning/MyCoursesScreen';
 import { useSession } from '../src/state/session';
 import { navigationStub, renderWithQuery, routeApi, screenProps } from './helpers/api';
-import { courseCard, liveClass, myCourse } from './helpers/data';
+import { batch, courseCard, liveClass, myCourse } from './helpers/data';
 import { makeProfile } from './helpers/profile';
 
 jest.mock('../src/lib/api', () => ({ apiFetch: jest.fn() }));
@@ -19,15 +19,36 @@ describe('HomeScreen', () => {
       '/v1/my/courses': [myCourse()],
       '/v1/live-classes?scope=upcoming': [liveClass({ title: 'Reels workshop' })],
       '/v1/courses?page=1': { items: [courseCard({ title: 'Nutrition Basics', slug: 'nutrition-basics' })], page: 1, pageSize: 20, total: 1 },
+      '/v1/batches': [batch()],
     });
     await renderWithQuery(<HomeScreen {...screenProps(undefined, navigation)} />);
 
     expect(await screen.findByText('Hi, Asha')).toBeOnTheScreen();
+    expect(screen.getByLabelText('FLP Worldwide')).toBeOnTheScreen();
     expect(await screen.findByText('Reels workshop')).toBeOnTheScreen();
     expect(screen.getByText('Continue learning')).toBeOnTheScreen();
     await fireEvent.press(await screen.findByRole('button', { name: 'Nutrition Basics' }));
 
     expect(navigation.navigate).toHaveBeenCalledWith('CourseDetail', { slug: 'nutrition-basics' });
+  });
+
+  it('puts the batch class that is live now at the top, with a Join button', async () => {
+    useSession.setState({ profile: makeProfile({ fullName: 'Asha Verma' }) });
+    const navigation = navigationStub();
+    routeApi(api, {
+      '/v1/categories': [],
+      '/v1/my/courses': [],
+      '/v1/live-classes?scope=upcoming': [],
+      '/v1/courses?page=1': { items: [], page: 1, pageSize: 20, total: 0 },
+      '/v1/batches': [batch()],
+    });
+    await renderWithQuery(<HomeScreen {...screenProps(undefined, navigation)} />);
+
+    expect(await screen.findByText('Class 2: Pricing your product')).toBeOnTheScreen();
+    expect(screen.getByText('2 new messages from Meera Kapoor')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Join class' }));
+
+    expect(navigation.navigate).toHaveBeenCalledWith('LiveClass', { id: 'live-2' });
   });
 });
 

@@ -1,7 +1,22 @@
 import { createHash } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { categories, courseSections, courses, lessons, liveClasses } from '../../db/schema/index.js';
+import {
+  batchMembers,
+  batchMessages,
+  batches,
+  categories,
+  classRecordings,
+  courseSections,
+  courses,
+  lessons,
+  liveClasses,
+  profiles,
+  teachers,
+} from '../../db/schema/index.js';
+import type { ProvisionAuthUser } from '../auth/demo-auth.js';
+import { ensureProfile, updateProfile } from '../profiles/profiles.repo.js';
+import { ensureTeacherLogin } from '../teachers/teachers.repo.js';
 
 // Sample catalog for local and demo servers. Safe to run again: rows are keyed by fixed ids,
 // existing courses are left alone, and live class times are moved relative to "now".
@@ -222,7 +237,180 @@ const LIVE_CLASSES = [
   { key: 'kickoff', course: 'start-your-home-business', title: 'Course kick-off session', offset: -3 * DAY, minutes: 60, price: null, past: true },
 ] as const;
 
-export async function seedDemoData(db: Db, opts: { now?: Date } = {}): Promise<{ courses: number; liveClasses: number }> {
+// Teachers by the name used on courses. Each logs in to the admin panel with this email and the
+// demo teacher password; Meera is the main demo teacher.
+const TEACHERS: Record<string, { email: string; headline: string }> = {
+  'Meera Kapoor': { email: 'teacher@flp.com', headline: 'Business coach · 12 years teaching first-time founders' },
+};
+const teacherEmail = (name: string) =>
+  TEACHERS[name]?.email ??
+  `${name.replace(/^dr\.?\s+/i, '').toLowerCase().split(' ')[0]!.replace(/[^a-z]/g, '')}@teachers.flp.com`;
+
+// The demo batch: 9876543210 is the demo student who logs in to the app.
+const BATCH_STUDENTS = [
+  { phone: '+919876543210', fullName: 'Asha Verma' },
+  { phone: '+919876500001', fullName: 'Ravi Kumar' },
+  { phone: '+919876500002', fullName: 'Priya Shah' },
+  { phone: '+919876500003', fullName: 'Imran Khan' },
+];
+const IST_MS = 330 * 60 * 1000;
+
+// 7:30 PM India time, `daysAhead` days after `now`.
+function eveningIst(now: number, daysAhead: number): Date {
+  const ist = new Date(now + IST_MS + daysAhead * DAY);
+  return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate(), 19, 30) - IST_MS);
+}
+
+async function seedTeachers(db: Db, names: string[], provision?: ProvisionAuthUser) {
+  const ids = new Map<string, string>();
+  for (const name of names) {
+    const email = teacherEmail(name);
+    // The 0003 migration may already have made a teacher from the typed name (without an email).
+    const [existing] = await db
+      .select()
+      .from(teachers)
+      .where(sql`lower(${teachers.email}) = ${email} or (${teachers.fullName} = ${name} and ${teachers.email} is null)`)
+      .limit(1);
+    const [teacher] = existing
+      ? await db
+          .update(teachers)
+          .set({ email, headline: existing.headline || (TEACHERS[name]?.headline ?? '') })
+          .where(eq(teachers.id, existing.id))
+          .returning()
+      : await db
+          .insert(teachers)
+          .values({ id: seedId(`teacher:${name}`), fullName: name, email, headline: TEACHERS[name]?.headline ?? '' })
+          .returning();
+    if (provision) await ensureTeacherLogin(db, teacher!, provision);
+    ids.set(name, teacher!.id);
+    await db.update(courses).set({ teacherId: teacher!.id }).where(and(eq(courses.instructorName, name), isNull(courses.teacherId)));
+    await db
+      .update(liveClasses)
+      .set({ teacherId: teacher!.id })
+      .where(and(eq(liveClasses.instructorName, name), isNull(liveClasses.teacherId)));
+  }
+  return ids;
+}
+
+async function seedStudent(db: Db, provision: ProvisionAuthUser, s: { phone: string; fullName: string }) {
+  const [existing] = await db.select().from(profiles).where(eq(profiles.phone, s.phone));
+  const id = existing?.id ?? (await provision({ phone: s.phone }));
+  const profile = await ensureProfile(db, { id, phone: s.phone, email: null });
+  // Keep a name the student chose; fill in a missing or obviously unfinished one.
+  if (!profile.fullName || profile.fullName.trim().length < 3) await updateProfile(db, id, { fullName: s.fullName });
+  return id;
+}
+
+async function seedBatch(db: Db, now: number, teacherId: string, provision: ProvisionAuthUser) {
+  const [teacher] = await db.select().from(teachers).where(eq(teachers.id, teacherId));
+  const batchId = seedId('batch:home-business-evening');
+  await db
+    .insert(batches)
+    .values({
+      id: batchId,
+      name: 'Home Business — Evening Batch',
+      description: 'Live classes Mon, Wed and Fri at 7:30 PM, plus a private group with your teacher.',
+      courseId: seedId('course:start-your-home-business'),
+      teacherId,
+      startsOn: new Date(now - 7 * DAY).toISOString().slice(0, 10),
+      capacity: 5,
+    })
+    .onConflictDoNothing();
+
+  const studentIds: string[] = [];
+  for (const s of BATCH_STUDENTS) {
+    const userId = await seedStudent(db, provision, s);
+    studentIds.push(userId);
+    await db.insert(batchMembers).values({ batchId, userId }).onConflictDoNothing();
+  }
+
+  // One class on now (so Join works), one finished with a recording, and the next few evenings.
+  const sessions = [
+    { key: 'past', title: 'Class 1: Choosing what to sell', startsAt: eveningIst(now, -2), ended: true },
+    { key: 'now', title: 'Class 2: Pricing your product', startsAt: new Date(now - 10 * 60 * 1000), ended: false },
+    { key: 'next-1', title: 'Class 3: Your first 10 customers', startsAt: eveningIst(now, 2), ended: false },
+    { key: 'next-2', title: 'Class 4: Selling on WhatsApp', startsAt: eveningIst(now, 4), ended: false },
+    { key: 'next-3', title: 'Class 5: Simple bookkeeping', startsAt: eveningIst(now, 7), ended: false },
+  ];
+  for (const session of sessions) {
+    const values = {
+      id: seedId(`batch-session:${session.key}`),
+      batchId,
+      teacherId,
+      instructorName: teacher!.fullName,
+      title: session.title,
+      description: 'Live on Zoom. Joining opens 10 minutes before the start.',
+      startsAt: session.startsAt,
+      durationMinutes: 60,
+      status: session.ended ? ('ended' as const) : ('scheduled' as const),
+    };
+    await db
+      .insert(liveClasses)
+      .values(values)
+      .onConflictDoUpdate({
+        target: liveClasses.id,
+        set: { startsAt: values.startsAt, status: values.status, extendedMinutes: 0, endedAt: null, updatedAt: sql`now()` },
+      });
+  }
+  const pastId = seedId('batch-session:past');
+  const pastStart = sessions[0]!.startsAt;
+  await db
+    .insert(classRecordings)
+    .values({
+      id: seedId('recording:past'),
+      liveClassId: pastId,
+      zoomFileId: 'demo-recording-class-1',
+      recordingType: 'shared_screen_with_speaker_view',
+      startedAt: pastStart,
+      endedAt: new Date(pastStart.getTime() + 58 * 60 * 1000),
+      status: 'ready',
+      bunnyVideoId: 'demo-recording-class-1',
+    })
+    .onConflictDoNothing();
+
+  // A short chat, only the first time.
+  const [anyMessage] = await db.select({ id: batchMessages.id }).from(batchMessages).where(eq(batchMessages.batchId, batchId)).limit(1);
+  if (!anyMessage && teacher?.profileId) {
+    const [asha, ravi] = studentIds;
+    const at = (minutesAgo: number) => new Date(now - minutesAgo * 60 * 1000);
+    await db.insert(batchMessages).values({
+      batchId,
+      senderId: teacher.profileId,
+      kind: 'announcement',
+      body: 'Welcome to the Evening Batch! Classes are Mon, Wed and Fri at 7:30 PM. Week 1 notes: https://flpworldwide.com/notes/week-1',
+      createdAt: at(60 * 24 * 2),
+    });
+    const [question] = await db
+      .insert(batchMessages)
+      .values({ batchId, senderId: asha!, kind: 'to_teacher', body: 'Ma’am, how do I decide the price for my first product?', createdAt: at(60 * 5) })
+      .returning();
+    await db.insert(batchMessages).values([
+      {
+        batchId,
+        senderId: teacher.profileId,
+        kind: 'to_student',
+        recipientId: asha!,
+        replyToId: question!.id,
+        body: 'Start from your costs, then look at 3 competitors. We will practise this in today’s class.',
+        createdAt: at(60 * 4),
+      },
+      { batchId, senderId: ravi!, kind: 'to_teacher', body: 'I will be 10 minutes late today.', createdAt: at(60 * 2) },
+      {
+        batchId,
+        senderId: teacher.profileId,
+        kind: 'announcement',
+        body: 'Class 2 has started. Join from the Live tab.',
+        createdAt: at(8),
+      },
+    ]);
+  }
+  return { batchId, members: studentIds.length, sessions: sessions.length };
+}
+
+export async function seedDemoData(
+  db: Db,
+  opts: { now?: Date; provision?: ProvisionAuthUser } = {},
+): Promise<{ courses: number; liveClasses: number; teachers: number; batch: { members: number; sessions: number } | null }> {
   const now = (opts.now ?? new Date()).getTime();
 
   for (const c of CATEGORIES) {
@@ -297,9 +485,13 @@ export async function seedDemoData(db: Db, opts: { now?: Date } = {}): Promise<{
       });
   }
 
+  const names = [...new Set([...COURSES.map((c) => c.instructor), 'Meera Kapoor'])];
+  const teacherIds = await seedTeachers(db, names, opts.provision);
+  const batch = opts.provision ? await seedBatch(db, now, teacherIds.get('Meera Kapoor')!, opts.provision) : null;
+
   const [{ count }] = (await db
     .select({ count: sql<number>`count(*)::int` })
     .from(courses)
     .where(eq(courses.status, 'published'))) as [{ count: number }];
-  return { courses: count, liveClasses: LIVE_CLASSES.length };
+  return { courses: count, liveClasses: LIVE_CLASSES.length, teachers: names.length, batch };
 }

@@ -66,10 +66,10 @@ describe('live classes', () => {
     expect(res.json()).toMatchObject({ error: { code: 'NO_ACCESS' } });
   });
 
-  it('opens joining 10 minutes before the start and closes it 30 minutes after the end', async () => {
+  it('opens joining 10 minutes before the start and closes it at the end', async () => {
     const student = await createStudent(ctx);
     const early = await createLiveClass(ctx.db, { startsAt: minutesFromNow(15), zoomMeetingId: '1' });
-    const over = await createLiveClass(ctx.db, { startsAt: minutesFromNow(-100), durationMinutes: 60, zoomMeetingId: '2' });
+    const over = await createLiveClass(ctx.db, { startsAt: minutesFromNow(-61), durationMinutes: 60, zoomMeetingId: '2' });
     await enroll(ctx.db, { userId: student.id, liveClassId: early.id });
     await enroll(ctx.db, { userId: student.id, liveClassId: over.id });
 

@@ -51,7 +51,8 @@ describe('AuthProvider', () => {
 
     await waitFor(() => expect(auth.signOut).toHaveBeenCalledTimes(1))
     expect(screen.getByTestId('status')).toHaveTextContent('notAuthorized')
-    expect(apiFetch.mock.calls).toEqual([['/v1/me']])
+    const requested = apiFetch.mock.calls.map(([path]) => path).filter((path) => path !== '/v1/auth/options')
+    expect(requested).toEqual(['/v1/me'])
   })
 
   it('refuses a blocked admin', async () => {
@@ -69,7 +70,7 @@ describe('AuthProvider', () => {
     renderProvider()
 
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('signedOut'))
-    expect(apiFetch).not.toHaveBeenCalled()
+    expect(apiFetch).not.toHaveBeenCalledWith('/v1/me')
   })
 
   it('is unavailable, not signed out, when /v1/me cannot be reached', async () => {
@@ -101,16 +102,17 @@ describe('AuthProvider', () => {
     act(() => emit('SIGNED_IN', fakeSession))
     await new Promise((resolve) => setTimeout(resolve, 10))
 
-    expect(apiFetch).toHaveBeenCalledTimes(1)
+    expect(apiFetch.mock.calls.filter(([path]) => path === '/v1/me')).toHaveLength(1)
     expect(screen.getByTestId('status')).toHaveTextContent('admin')
   })
 
   it('ignores a slow /v1/me answer that arrives after sign-out', async () => {
     const { emit } = primeAuthMock(auth, fakeSession)
     let answer: (value: ProfileDto) => void = () => {}
-    apiFetch.mockReturnValue(new Promise<ProfileDto>((resolve) => (answer = resolve)))
+    const slow = new Promise<ProfileDto>((resolve) => (answer = resolve))
+    apiFetch.mockImplementation((path: string) => (path === '/v1/me' ? slow : Promise.resolve({})))
     renderProvider()
-    await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/v1/me'))
 
     act(() => emit('SIGNED_OUT', null))
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('signedOut'))

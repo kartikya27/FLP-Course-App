@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { sql } from 'drizzle-orm';
 import { decodeJwt, jwtVerify, SignJWT } from 'jose';
@@ -13,22 +13,23 @@ const AUDIENCE = 'authenticated';
 export const DEMO_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 export interface DemoAuth {
-  codeMatches(code: string): boolean;
   issueToken(user: { id: string; phone: string | null }): Promise<string>;
   verifyToken: TokenVerifier;
 }
 
 const unauthenticated = () => new AppError(401, 'UNAUTHENTICATED', 'Please log in again');
 
-export function createDemoAuth(opts: { code: string; secret: string }): DemoAuth {
+// Constant-time comparison for demo codes and passwords.
+export function secretsMatch(given: string, expected: string): boolean {
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export function createDemoAuth(opts: { secret: string }): DemoAuth {
   const key = new TextEncoder().encode(opts.secret);
-  const expected = Buffer.from(opts.code);
 
   return {
-    codeMatches(code) {
-      const given = Buffer.from(code);
-      return given.length === expected.length && timingSafeEqual(given, expected);
-    },
     issueToken: (user) =>
       new SignJWT({ phone: user.phone ?? '', role: 'authenticated' })
         .setProtectedHeader({ alg: 'HS256' })
@@ -68,8 +69,8 @@ export function createCompositeVerifier(opts: {
   };
 }
 
-// Creates the auth user for a phone that has never logged in, and returns its id.
-export type ProvisionAuthUser = (phone: string) => Promise<string>;
+// Creates an auth user for a student (by phone) or an admin (by email), and returns its id.
+export type ProvisionAuthUser = (identity: { phone?: string; email?: string }) => Promise<string>;
 
 // Local development without Supabase: auth.users is the stand-in table with only an id.
 export function createLocalAuthUserProvisioner(db: Db): ProvisionAuthUser {
@@ -83,15 +84,17 @@ export function createLocalAuthUserProvisioner(db: Db): ProvisionAuthUser {
   };
 }
 
-// Demo server on a real Supabase project: creates a confirmed phone user with the service role.
+// A real Supabase project: creates a confirmed user with the service role. Phone users log in with
+// OTP; email users get a random password until they reset it.
 export function createSupabaseAuthUserProvisioner(supabase: SupabaseClient): ProvisionAuthUser {
-  return async (phone) => {
-    const { data, error } = await supabase.auth.admin.createUser({
-      phone: phone.replace(/^\+/, ''),
-      phone_confirm: true,
-    });
+  return async ({ phone, email }) => {
+    const { data, error } = await supabase.auth.admin.createUser(
+      phone
+        ? { phone: phone.replace(/^\+/, ''), phone_confirm: true }
+        : { email, email_confirm: true, password: randomUUID() },
+    );
     if (error || !data.user) {
-      throw new AppError(502, 'UPSTREAM_ERROR', 'Could not create the demo account. Please try again.');
+      throw new AppError(502, 'UPSTREAM_ERROR', 'Could not create the account. Please try again.');
     }
     return data.user.id;
   };

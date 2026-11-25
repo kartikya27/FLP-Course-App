@@ -1,8 +1,8 @@
-import { supabase } from '@/lib/supabase'
+import { getAccessToken } from '@/lib/auth-token'
 
 export interface ProfileDto {
   id: string
-  role: 'student' | 'admin'
+  role: 'student' | 'admin' | 'teacher'
   fullName: string | null
   phone: string | null
   email: string | null
@@ -22,9 +22,9 @@ export class ApiError extends Error {
 }
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const { data } = await supabase.auth.getSession()
+  const token = await getAccessToken()
   const headers = new Headers(init.headers)
-  if (data.session) headers.set('Authorization', `Bearer ${data.session.access_token}`)
+  if (token) headers.set('Authorization', `Bearer ${token}`)
   if (typeof init.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }

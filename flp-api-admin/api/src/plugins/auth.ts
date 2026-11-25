@@ -1,19 +1,24 @@
 import type { onRequestAsyncHookHandler } from 'fastify';
 import fp from 'fastify-plugin';
 import type { Db } from '../db/client.js';
-import type { Profile } from '../db/schema/index.js';
+import type { Profile, Teacher } from '../db/schema/index.js';
 import { AppError } from '../lib/errors.js';
 import type { TokenVerifier } from '../lib/token-verifier.js';
 import { ensureProfile } from '../modules/profiles/profiles.repo.js';
+import { teacherForProfile } from '../modules/teachers/teachers.repo.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
     profile: Profile;
+    // Set by requireStaff for a teacher; null for an admin.
+    teacher: Teacher | null;
   }
   interface FastifyInstance {
     // Run as onRequest hooks so auth errors come before body validation errors.
     authenticate: onRequestAsyncHookHandler;
     requireAdmin: onRequestAsyncHookHandler;
+    // An admin, or an active teacher (request.teacher is then set).
+    requireStaff: onRequestAsyncHookHandler;
   }
   interface FastifyContextConfig {
     // Lets a blocked user through (GET /v1/me, so the app can show the blocked screen).
@@ -32,6 +37,7 @@ function isForeignKeyViolation(err: unknown): boolean {
 export const authPlugin = fp<{ db: Db; verifyToken: TokenVerifier }>(
   async (app, { db, verifyToken }) => {
     app.decorateRequest('profile', null as unknown as Profile);
+    app.decorateRequest('teacher', null);
 
     app.decorate('authenticate', async (request) => {
       const header = request.headers.authorization;
@@ -57,6 +63,22 @@ export const authPlugin = fp<{ db: Db; verifyToken: TokenVerifier }>(
       if (request.profile?.role !== 'admin') {
         throw new AppError(403, 'FORBIDDEN', 'You do not have access to this.');
       }
+    });
+
+    app.decorate('requireStaff', async (request) => {
+      const role = request.profile?.role;
+      if (role === 'admin') {
+        request.teacher = null;
+        return;
+      }
+      if (role === 'teacher') {
+        const teacher = await teacherForProfile(db, request.profile.id);
+        if (teacher?.status === 'active') {
+          request.teacher = teacher;
+          return;
+        }
+      }
+      throw new AppError(403, 'FORBIDDEN', 'You do not have access to this.');
     });
   },
   { name: 'auth' },

@@ -1,4 +1,3 @@
-import type { Session } from '@supabase/supabase-js'
 import {
   createContext,
   useCallback,
@@ -9,20 +8,18 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import {
-  devAdminProfile,
-  endDevAdminSession,
-  hasDevAdminSession,
-  isDevAdminLogin,
-  startDevAdminSession,
-} from '@/auth/devAuth'
 import { ApiError, apiFetch, type ProfileDto } from '@/lib/api'
+import { clearDemoToken, getDemoToken, setDemoToken } from '@/lib/auth-token'
 import { supabase } from '@/lib/supabase'
 
-// unavailable: logged in to Supabase, but the FLP API could not be reached.
-export type AuthStatus = 'loading' | 'signedOut' | 'admin' | 'notAuthorized' | 'unavailable'
+// admin: everything. teacher: their own batches and classes.
+// unavailable: logged in, but the FLP API could not be reached.
+export type AuthStatus = 'loading' | 'signedOut' | 'admin' | 'teacher' | 'notAuthorized' | 'unavailable'
 
-interface AuthContextValue {
+const staffStatus = (role: ProfileDto['role']): AuthStatus | null =>
+  role === 'admin' ? 'admin' : role === 'teacher' ? 'teacher' : null
+
+export interface AuthContextValue {
   status: AuthStatus
   profile: ProfileDto | null
   signIn(email: string, password: string): Promise<void>
@@ -30,64 +27,92 @@ interface AuthContextValue {
   retry(): Promise<void>
 }
 
-const AuthContext = createContext<AuthContextValue | null>(null)
+// Exported for tests that render a page as a given role.
+// eslint-disable-next-line react-refresh/only-export-components
+export const AuthContext = createContext<AuthContextValue | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [startedAsDev] = useState(hasDevAdminSession)
-  const [status, setStatus] = useState<AuthStatus>(startedAsDev ? 'admin' : 'loading')
-  const [profile, setProfile] = useState<ProfileDto | null>(() =>
-    startedAsDev ? devAdminProfile() : null,
-  )
+  const [status, setStatus] = useState<AuthStatus>('loading')
+  const [profile, setProfile] = useState<ProfileDto | null>(null)
   // Only the newest /v1/me answer may change state; older ones are stale.
   const latestRequest = useRef(0)
   const adminId = useRef<string | null>(null)
-  // A development login (see devAuth.ts) ignores Supabase entirely.
-  const devSession = useRef(startedAsDev)
+  // The API offers demo staff login (local and demo servers).
+  const demoStaff = useRef(false)
 
-  const resolve = useCallback(async (session: Session | null) => {
-    if (devSession.current) return
-    const request = ++latestRequest.current
-    if (!session) {
-      adminId.current = null
-      setProfile(null)
-      // Keep "not authorized" on screen after we sign a non-admin out.
-      setStatus((prev) => (prev === 'notAuthorized' ? prev : 'signedOut'))
-      return
-    }
-    try {
-      const me = await apiFetch<ProfileDto>('/v1/me')
-      if (request !== latestRequest.current) return
-      if (me.role === 'admin' && me.status === 'active') {
-        adminId.current = me.id
-        setProfile(me)
-        setStatus('admin')
-      } else {
-        adminId.current = null
-        setProfile(null)
-        setStatus('notAuthorized')
-        await supabase.auth.signOut()
-      }
-    } catch (err) {
-      if (request !== latestRequest.current) return
-      adminId.current = null
-      setProfile(null)
-      if (err instanceof ApiError && err.status === 401) {
-        setStatus('signedOut')
-        await supabase.auth.signOut()
-      } else {
-        setStatus('unavailable')
-      }
-    }
+  const forget = useCallback(async () => {
+    clearDemoToken()
+    await supabase.auth.signOut().catch(() => {})
   }, [])
 
+  const resolve = useCallback(
+    async (loggedIn: boolean) => {
+      const request = ++latestRequest.current
+      if (!loggedIn) {
+        adminId.current = null
+        setProfile(null)
+        // Keep "not authorized" on screen after we sign a non-admin out.
+        setStatus((prev) => (prev === 'notAuthorized' ? prev : 'signedOut'))
+        return
+      }
+      try {
+        const me = await apiFetch<ProfileDto>('/v1/me')
+        if (request !== latestRequest.current) return
+        let role = me.status === 'active' ? staffStatus(me.role) : null
+        // A teacher the admin deactivated keeps the role but loses staff access.
+        if (role === 'teacher') {
+          const staffOk = await apiFetch('/v1/staff/me').then(
+            () => true,
+            (err) => {
+              if (err instanceof ApiError && err.status === 403) return false
+              throw err
+            },
+          )
+          if (request !== latestRequest.current) return
+          if (!staffOk) role = null
+        }
+        if (role) {
+          adminId.current = me.id
+          setProfile(me)
+          setStatus(role)
+        } else {
+          adminId.current = null
+          setProfile(null)
+          setStatus('notAuthorized')
+          await forget()
+        }
+      } catch (err) {
+        if (request !== latestRequest.current) return
+        adminId.current = null
+        setProfile(null)
+        if (err instanceof ApiError && err.status === 401) {
+          setStatus('signedOut')
+          await forget()
+        } else {
+          setStatus('unavailable')
+        }
+      }
+    },
+    [forget],
+  )
+
   useEffect(() => {
+    void (async () => {
+      try {
+        const options = await apiFetch<{ demoStaff?: boolean }>('/v1/auth/options')
+        demoStaff.current = Boolean(options?.demoStaff)
+      } catch {
+        demoStaff.current = false
+      }
+    })()
+
     const requests = latestRequest
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'TOKEN_REFRESHED') return
       // supabase-js re-emits SIGNED_IN when the tab becomes visible again; nothing changed.
       if (event === 'SIGNED_IN' && session?.user.id === adminId.current) return
       // supabase-js can deadlock if another auth call runs inside this callback, so defer it.
-      setTimeout(() => void resolve(session), 0)
+      setTimeout(() => void resolve(Boolean(session) || getDemoToken() !== null), 0)
     })
 
     return () => {
@@ -98,13 +123,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [resolve])
 
   const signIn = useCallback(async (email: string, password: string) => {
-    if (isDevAdminLogin(email, password)) {
-      devSession.current = true
-      latestRequest.current++
-      startDevAdminSession()
-      setProfile(devAdminProfile())
-      setStatus('admin')
-      return
+    if (demoStaff.current) {
+      try {
+        const result = await apiFetch<{ accessToken: string; profile: ProfileDto }>('/v1/auth/demo-staff', {
+          method: 'POST',
+          body: JSON.stringify({ email, password }),
+        })
+        setDemoToken(result.accessToken)
+        latestRequest.current++
+        adminId.current = result.profile.id
+        setProfile(result.profile)
+        setStatus(staffStatus(result.profile.role) ?? 'notAuthorized')
+        return
+      } catch (err) {
+        // Not a demo login: real staff may still log in through Supabase.
+        if (!(err instanceof ApiError && err.code === 'INVALID_CREDENTIALS')) {
+          throw new Error('Could not log in. Please try again.', { cause: err })
+        }
+      }
     }
     const { error } = await supabase.auth.signInWithPassword({ email, password })
     if (error) {
@@ -117,20 +153,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const signOut = useCallback(async () => {
-    if (devSession.current) {
-      devSession.current = false
-      endDevAdminSession()
-      setProfile(null)
-      setStatus('signedOut')
-      return
-    }
-    await supabase.auth.signOut()
-  }, [])
+    latestRequest.current++
+    adminId.current = null
+    setProfile(null)
+    setStatus('signedOut')
+    await forget()
+  }, [forget])
 
   const retry = useCallback(async () => {
     setStatus('loading')
     const { data } = await supabase.auth.getSession()
-    await resolve(data.session)
+    await resolve(Boolean(data.session) || getDemoToken() !== null)
   }, [resolve])
 
   const value = useMemo(

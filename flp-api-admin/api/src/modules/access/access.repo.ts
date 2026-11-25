@@ -1,6 +1,6 @@
 import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { enrollments, type Enrollment, type Profile } from '../../db/schema/index.js';
+import { batchMembers, enrollments, type Enrollment, type Profile } from '../../db/schema/index.js';
 
 // "Active access" (spec §6): status active and not expired.
 const isActive = () =>
@@ -43,13 +43,28 @@ export async function enrolledLiveClassIds(db: Db, userId: string): Promise<Set<
   return new Set(rows.map((r) => r.liveClassId!));
 }
 
-// A live class is open to students enrolled in it, or in the course it belongs to.
+export async function memberBatchIds(db: Db, userId: string): Promise<Set<string>> {
+  const rows = await db.select({ batchId: batchMembers.batchId }).from(batchMembers).where(eq(batchMembers.userId, userId));
+  return new Set(rows.map((r) => r.batchId));
+}
+
+export async function isBatchMember(db: Db, userId: string, batchId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ batchId: batchMembers.batchId })
+    .from(batchMembers)
+    .where(and(eq(batchMembers.batchId, batchId), eq(batchMembers.userId, userId)));
+  return Boolean(row);
+}
+
+// A batch session is open to the batch's members only. Any other live class is open to students
+// enrolled in it, or in the course it belongs to.
 export async function hasLiveClassAccess(
   db: Db,
   profile: Profile,
-  liveClass: { id: string; courseId: string | null },
+  liveClass: { id: string; courseId: string | null; batchId?: string | null },
 ): Promise<boolean> {
   if (profile.role === 'admin') return true;
+  if (liveClass.batchId) return isBatchMember(db, profile.id, liveClass.batchId);
   const [row] = await db
     .select({ id: enrollments.id })
     .from(enrollments)

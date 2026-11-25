@@ -14,6 +14,9 @@ import { CoursesScreen } from '../screens/courses/CoursesScreen';
 import { AskDoubtScreen } from '../screens/doubts/AskDoubtScreen';
 import { CourseDoubtsScreen } from '../screens/doubts/CourseDoubtsScreen';
 import { DoubtScreen } from '../screens/doubts/DoubtScreen';
+import { DoubtsHomeScreen } from '../screens/doubts/DoubtsHomeScreen';
+import { BatchScreen } from '../screens/batches/BatchScreen';
+import { RecordingScreen } from '../screens/live/RecordingScreen';
 import { CoursePlayerScreen } from '../screens/learning/CoursePlayerScreen';
 import { LessonScreen } from '../screens/learning/LessonScreen';
 import { LiveClassScreen } from '../screens/live/LiveClassScreen';
@@ -48,6 +51,9 @@ function AppNavigator() {
       <AppStack.Screen name="CoursePlayer" component={CoursePlayerScreen} options={{ title: '' }} />
       <AppStack.Screen name="Lesson" component={LessonScreen} options={{ title: '' }} />
       <AppStack.Screen name="LiveClass" component={LiveClassScreen} options={{ title: 'Live class' }} />
+      <AppStack.Screen name="Recording" component={RecordingScreen} options={{ title: 'Class recording' }} />
+      <AppStack.Screen name="Batch" component={BatchScreen} options={{ title: 'Batch' }} />
+      <AppStack.Screen name="DoubtsHome" component={DoubtsHomeScreen} options={{ title: 'Course Q&A' }} />
       <AppStack.Screen name="CourseDoubts" component={CourseDoubtsScreen} options={{ title: 'Course Q&A' }} />
       <AppStack.Screen name="Doubt" component={DoubtScreen} options={{ title: 'Doubt' }} />
       <AppStack.Screen

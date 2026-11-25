@@ -83,28 +83,93 @@ export interface Playback {
   expiresAt: string;
 }
 
+export interface TeacherSummary {
+  id: string;
+  fullName: string;
+  headline: string;
+  photoUrl: string | null;
+}
+
 export interface LiveClass {
   id: string;
   title: string;
   description: string;
   instructorName: string;
+  teacher?: TeacherSummary | null;
   startsAt: string;
+  // Includes any minutes the teacher added; the class ends exactly then.
   endsAt: string;
   durationMinutes: number;
+  extendedMinutes?: number;
   status: LiveStatus;
   course: { id: string; slug: string; title: string } | null;
+  batch?: { id: string; name: string } | null;
   pricePaise: number | null;
   hasAccess: boolean;
   canJoin: boolean;
   joinOpensAt: string;
 }
 
+export interface ClassRecordingItem {
+  id: string;
+  startedAt: string | null;
+  durationSeconds: number | null;
+}
+
+export interface LiveClassDetail extends LiveClass {
+  recordings?: ClassRecordingItem[];
+}
+
 export interface JoinInfo {
   meetingNumber: string;
   passcode: string;
-  signature: string;
-  sdkKey: string;
+  // Meeting SDK signature for the in-app room; null until the SDK keys are set on the server.
+  signature: string | null;
+  sdkKey: string | null;
+  // Opens the class in the Zoom app.
+  joinUrl: string | null;
   displayName: string;
+  endsAt?: string;
+}
+
+export interface BatchSession {
+  id: string;
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  status: LiveStatus;
+  canJoin: boolean;
+  recordingCount: number;
+}
+
+export interface Batch {
+  id: string;
+  name: string;
+  description: string;
+  course: { id: string; slug: string; title: string } | null;
+  teacher: TeacherSummary;
+  startsOn: string;
+  endsOn: string | null;
+  status: 'active' | 'completed' | 'archived';
+  nextClass: BatchSession | null;
+  unreadCount: number;
+  lastMessage: { body: string; at: string; fromTeacher: boolean } | null;
+}
+
+export interface BatchDetail extends Batch {
+  sessions: BatchSession[];
+}
+
+// What a student sees of their batch chat: announcements, their own messages, and messages to them.
+export interface BatchMessage {
+  id: string;
+  kind: 'announcement' | 'to_teacher' | 'to_student';
+  body: string;
+  createdAt: string;
+  mine: boolean;
+  isPrivate: boolean;
+  sender: { name: string; isTeacher: boolean };
+  replyTo: { id: string; body: string; senderName: string } | null;
 }
 
 export type CreateOrderResult =

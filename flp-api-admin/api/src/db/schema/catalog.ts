@@ -10,6 +10,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { teachers } from './teachers.js';
 
 export const courseStatus = pgEnum('course_status', ['draft', 'published', 'archived']);
 export const lessonType = pgEnum('lesson_type', ['video', 'pdf', 'text']);
@@ -32,7 +33,9 @@ export const courses = pgTable(
     shortDescription: text('short_description').notNull().default(''),
     description: text('description').notNull().default(''),
     thumbnailUrl: text('thumbnail_url'),
+    // Display copy of the teacher's name, kept in sync by the API.
     instructorName: text('instructor_name').notNull(),
+    teacherId: uuid('teacher_id').references(() => teachers.id, { onDelete: 'set null' }),
     pricePaise: integer('price_paise').notNull(),
     validityDays: integer('validity_days'),
     status: courseStatus('status').notNull().default('draft'),

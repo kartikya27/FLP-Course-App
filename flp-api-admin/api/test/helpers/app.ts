@@ -22,23 +22,31 @@ export interface TestContextOptions extends Partial<Omit<BuildAppOptions, 'db' |
   verifyToken?: TokenVerifier;
   // Turns on demo OTP login with this code.
   demoOtpCode?: string;
+  // Turns on demo admin login with these credentials.
+  demoAdmin?: { email: string; password: string };
+  // Turns on demo teacher login with this shared password.
+  demoTeacherPassword?: string;
 }
 
 export async function createTestContext(opts: TestContextOptions = {}): Promise<TestContext> {
-  const { verifyToken, demoOtpCode, ...services } = opts;
+  const { verifyToken, demoOtpCode, demoAdmin, demoTeacherPassword, ...services } = opts;
   const db = createTestDb();
   const keys = await createTestKeys();
   const supabaseVerifier =
     verifyToken ?? createTokenVerifier({ issuer: TEST_ISSUER, jwks: keys.jwks });
-  const demo = demoOtpCode
-    ? {
-        auth: createDemoAuth({ code: demoOtpCode, secret: TEST_DEMO_SECRET }),
-        provisionAuthUser: createLocalAuthUserProvisioner(db),
-      }
-    : undefined;
+  const demo =
+    demoOtpCode || demoAdmin || demoTeacherPassword
+      ? {
+          auth: createDemoAuth({ secret: TEST_DEMO_SECRET }),
+          otpCode: demoOtpCode,
+          admin: demoAdmin,
+          teacherPassword: demoTeacherPassword,
+        }
+      : undefined;
   const app = await buildApp({
     db,
     verifyToken: createCompositeVerifier({ supabase: supabaseVerifier, demo: demo?.auth }),
+    provisionAuthUser: createLocalAuthUserProvisioner(db),
     demo,
     ...services,
   });

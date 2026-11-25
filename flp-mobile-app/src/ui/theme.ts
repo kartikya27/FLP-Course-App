@@ -1,10 +1,15 @@
 import { StyleSheet } from 'react-native';
 
-// Modern edtech look: one indigo accent, soft surfaces, clear hierarchy.
+// FLP Worldwide brand: blue accent with the logo's green, soft surfaces, clear hierarchy.
 export const colors = {
-  primary: '#4F46E5',
-  primaryDark: '#4338CA',
-  primarySoft: '#EEF2FF',
+  primary: '#3667AC',
+  primaryDark: '#2A5290',
+  primarySoft: '#EBF1F9',
+  primaryDeep: '#1D365C',
+  onPrimaryMuted: '#C9D8EE',
+  brandGreen: '#5DB995',
+  brandGreenSoft: '#E5F4EE',
+  ink: '#292928',
   accent: '#F59E0B',
   accentSoft: '#FEF3C7',
   success: '#16A34A',

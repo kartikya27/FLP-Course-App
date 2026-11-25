@@ -15,6 +15,20 @@
       "when": 1793284959222,
       "tag": "0001_catalog_commerce_live_doubts",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794455294668,
+      "tag": "0002_admin_audit_log",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795607311392,
+      "tag": "0003_teachers_batches_chat_recordings",
+      "breakpoints": true
     }
   ]
 }

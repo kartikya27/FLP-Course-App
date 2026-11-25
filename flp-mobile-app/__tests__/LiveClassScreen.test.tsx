@@ -1,4 +1,5 @@
-import { fireEvent, screen } from '@testing-library/react-native';
+import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { Linking } from 'react-native';
 import { apiFetch } from '../src/lib/api';
 import { ApiError } from '../src/lib/api-error';
 import { LiveClassScreen } from '../src/screens/live/LiveClassScreen';
@@ -58,5 +59,36 @@ describe('LiveClassScreen', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'View course' }));
 
     expect(navigation.navigate).toHaveBeenCalledWith('CourseDetail', { slug: 'start-your-home-business' });
+  });
+
+  it('opens the class in Zoom when the in-app room is not available', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    await show(liveClass({ status: 'live', canJoin: true }), {
+      'POST /v1/live-classes/live-1/join': {
+        meetingNumber: '42',
+        passcode: 'p',
+        signature: null,
+        sdkKey: null,
+        joinUrl: 'https://zoom.us/j/42?pwd=p',
+        displayName: 'Asha Verma',
+        endsAt: '2026-10-29T15:00:00.000Z',
+      },
+    });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Join class' }));
+
+    await waitFor(() => expect(open).toHaveBeenCalledWith('https://zoom.us/j/42?pwd=p'));
+    open.mockRestore();
+  });
+
+  it('lists the class recording to watch afterwards', async () => {
+    await show({
+      ...liveClass({ status: 'ended', title: 'Class 1: Choosing what to sell' }),
+      recordings: [{ id: 'rec-1', startedAt: '2026-10-29T14:00:00.000Z', durationSeconds: 3480 }],
+    } as never);
+
+    await fireEvent.press(screen.getByRole('button', { name: /Watch recording/ }));
+
+    expect(navigation.navigate).toHaveBeenCalledWith('Recording', { id: 'rec-1', title: 'Class 1: Choosing what to sell' });
   });
 });
