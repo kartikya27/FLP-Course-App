@@ -98,9 +98,9 @@ The ready-made environment for Hostinger is in `flp-api-admin/api/.env.hostinger
 | Repository and branch | this GitHub repo, `main` |
 | App (root) directory | `flp-api-admin` |
 | Node.js version | 22 or newer |
-| Install command | `npm ci --include=dev` (the build needs TypeScript, a dev dependency) |
-| Build command | `npm run build -w api` |
-| Start command | `npm start -w api` (or entry file `api/dist/server.js` if Hostinger asks for one) |
+| Install command | default (`npm install` / `npm ci`); the build tools install even in production mode |
+| Build command | `npm run build` (builds the API only) |
+| Start command / entry file | `npm start`, or entry file `server.js` |
 | Environment variables | each line of `.env.hostinger`, without `PORT` |
 
 If the domain shows Hostinger's own "403 Forbidden" page, the Node app isn't serving that domain:
