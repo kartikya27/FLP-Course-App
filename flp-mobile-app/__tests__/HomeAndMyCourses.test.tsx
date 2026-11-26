@@ -73,4 +73,35 @@ describe('MyCoursesScreen', () => {
 
     expect(navigation.navigate).toHaveBeenCalledWith('CoursePlayer', { slug: 'start-your-home-business' });
   });
+
+  it('filters to completed courses', async () => {
+    const navigation = navigationStub();
+    routeApi(api, {
+      '/v1/my/courses': [
+        myCourse(),
+        myCourse({
+          course: courseCard({ id: 'course-2', slug: 'nutrition', title: 'Nutrition Basics', isEnrolled: true }),
+          progress: { completedLessons: 4, totalLessons: 4 },
+          nextLessonId: null,
+        }),
+      ],
+    });
+    await renderWithQuery(<MyCoursesScreen {...screenProps(undefined, navigation)} />);
+
+    expect(await screen.findByText('Nutrition Basics')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('tab', { name: 'Completed' }));
+
+    expect(screen.queryByText('Start Your Home Business')).toBeNull();
+    expect(screen.getByText('Nutrition Basics')).toBeOnTheScreen();
+  });
+
+  it('resumes the next lesson straight from the card', async () => {
+    const navigation = navigationStub();
+    routeApi(api, { '/v1/my/courses': [myCourse()] });
+    await renderWithQuery(<MyCoursesScreen {...screenProps(undefined, navigation)} />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Resume Start Your Home Business' }));
+
+    expect(navigation.navigate).toHaveBeenCalledWith('Lesson', { lessonId: 'l2' });
+  });
 });

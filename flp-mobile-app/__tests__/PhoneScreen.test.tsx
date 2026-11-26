@@ -69,4 +69,30 @@ describe('PhoneScreen', () => {
     expect(navigate).toHaveBeenCalledWith('Otp', { phone: '+919876543210' });
     expect(signInWithOtp).not.toHaveBeenCalled();
   });
+
+  it('sends the OTP from the keyboard Done key', async () => {
+    signInWithOtp.mockResolvedValue({ data: {}, error: null });
+    await renderPhone();
+
+    const input = screen.getByLabelText('Mobile number');
+    await fireEvent.changeText(input, '9876543210');
+    await fireEvent(input, 'submitEditing');
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('Otp', { phone: '+919876543210' }));
+  });
+
+  it('keeps only digits and spaces as the number is typed', async () => {
+    await renderPhone();
+
+    await fireEvent.changeText(screen.getByLabelText('Mobile number'), '98a76-54');
+
+    expect(screen.getByLabelText('Mobile number').props.value).toBe('987654');
+  });
+
+  it('tells a demo tester that no SMS is sent', async () => {
+    useSession.setState({ demoOtp: true });
+    await renderPhone();
+
+    expect(screen.getByText(/Demo mode/)).toBeOnTheScreen();
+  });
 });

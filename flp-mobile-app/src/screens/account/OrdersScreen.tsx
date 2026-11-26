@@ -1,13 +1,14 @@
-import { Receipt } from 'lucide-react-native';
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { BookOpen, LifeBuoy, Radio, Receipt } from 'lucide-react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useMyOrders } from '../../api/hooks';
 import type { Order } from '../../api/types';
-import { formatIstDateTime, formatPrice } from '../../lib/format';
+import { formatIstDateTime, formatPrice, plural } from '../../lib/format';
 import type { AppScreenProps } from '../../navigation/types';
 import { Badge } from '../../ui/Badge';
-import { Card } from '../../ui/Card';
-import { EmptyState, ErrorView, LoadingView } from '../../ui/StateViews';
-import { colors } from '../../ui/theme';
+import { Gradient } from '../../ui/Gradient';
+import { ListSkeleton } from '../../ui/Skeleton';
+import { EmptyState, ErrorView } from '../../ui/StateViews';
+import { colors, radius, shadow } from '../../ui/theme';
 
 const statusBadge: Record<Order['status'], { label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' }> = {
   paid: { label: 'PAID', tone: 'success' },
@@ -16,11 +17,53 @@ const statusBadge: Record<Order['status'], { label: string; tone: 'success' | 'w
   refunded: { label: 'REFUNDED', tone: 'neutral' },
 };
 
-export function OrdersScreen(_props: AppScreenProps<'Orders'>) {
+// The first block of the order id, as support would read it out.
+const orderNumber = (id: string) => id.replace(/-/g, '').slice(0, 8).toUpperCase();
+
+function OrderCard({ order }: { order: Order }) {
+  const badge = statusBadge[order.status];
+  const Icon = order.itemType === 'course' ? BookOpen : Radio;
+  return (
+    <View style={styles.card}>
+      <View style={styles.cardTop}>
+        <View style={[styles.icon, order.itemType === 'live_class' && styles.liveIcon]}>
+          <Icon size={18} color={order.itemType === 'course' ? colors.primary : colors.live} />
+        </View>
+        <View style={styles.cardText}>
+          <Text style={styles.title} numberOfLines={2}>
+            {order.itemTitle}
+          </Text>
+          <Text style={styles.meta}>
+            {order.itemType === 'course' ? 'Course' : 'Live class'} ·{' '}
+            {formatIstDateTime(order.paidAt ?? order.createdAt)}
+          </Text>
+        </View>
+        <Text style={[styles.amount, order.status !== 'paid' && styles.amountMuted]}>
+          {formatPrice(order.amountPaise)}
+        </Text>
+      </View>
+      <View style={styles.cardBottom}>
+        <Badge label={badge.label} tone={badge.tone} />
+        <Text style={styles.orderId}>Order #{orderNumber(order.id)}</Text>
+      </View>
+    </View>
+  );
+}
+
+export function OrdersScreen({ navigation }: AppScreenProps<'Orders'>) {
   const orders = useMyOrders();
 
-  if (orders.isPending) return <LoadingView />;
+  if (orders.isPending) {
+    return (
+      <View style={[styles.fill, styles.list]}>
+        <ListSkeleton rows={4} variant="card" />
+      </View>
+    );
+  }
   if (orders.isError) return <ErrorView onRetry={() => orders.refetch()} />;
+
+  const paid = orders.data.filter(o => o.status === 'paid');
+  const totalPaise = paid.reduce((sum, o) => sum + o.amountPaise, 0);
 
   return (
     <FlatList
@@ -28,25 +71,41 @@ export function OrdersScreen(_props: AppScreenProps<'Orders'>) {
       data={orders.data}
       keyExtractor={o => o.id}
       contentContainerStyle={styles.list}
-      renderItem={({ item }) => {
-        const badge = statusBadge[item.status];
-        return (
-          <Card style={styles.card}>
-            <View style={styles.row}>
-              <Text style={styles.title} numberOfLines={2}>
-                {item.itemTitle}
-              </Text>
-              <Text style={styles.amount}>{formatPrice(item.amountPaise)}</Text>
-            </View>
-            <Text style={styles.meta}>
-              {item.itemType === 'course' ? 'Course' : 'Live class'} · {formatIstDateTime(item.paidAt ?? item.createdAt)}
-            </Text>
-            <Badge label={badge.label} tone={badge.tone} />
-          </Card>
-        );
+      refreshing={orders.isRefetching}
+      onRefresh={() => {
+        orders.refetch();
       }}
+      ListHeaderComponent={
+        orders.data.length ? (
+          <Gradient from={colors.primaryDeep} to={colors.primary} style={styles.summary}>
+            <Text style={styles.summaryLabel}>Total paid</Text>
+            <Text style={styles.summaryValue}>{formatPrice(totalPaise)}</Text>
+            <Text style={styles.summaryMeta}>{plural(paid.length, 'paid order')}</Text>
+          </Gradient>
+        ) : undefined
+      }
+      renderItem={({ item }) => <OrderCard order={item} />}
+      ListFooterComponent={
+        orders.data.length ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Get help with a payment"
+            onPress={() => navigation.navigate('Help')}
+            style={({ pressed }) => [styles.help, pressed && styles.pressed]}
+          >
+            <LifeBuoy size={18} color={colors.primary} />
+            <Text style={styles.helpText}>Problem with a payment? Get help</Text>
+          </Pressable>
+        ) : undefined
+      }
       ListEmptyComponent={
-        <EmptyState icon={Receipt} title="No purchases yet" message="Courses and classes you buy will be listed here." />
+        <EmptyState
+          icon={Receipt}
+          title="No purchases yet"
+          message="Courses and classes you buy will be listed here."
+          action="Browse courses"
+          onAction={() => navigation.navigate('Courses', undefined)}
+        />
       }
     />
   );
@@ -55,9 +114,57 @@ export function OrdersScreen(_props: AppScreenProps<'Orders'>) {
 const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.background },
   list: { padding: 20, flexGrow: 1 },
-  card: { padding: 14, gap: 6, marginBottom: 12 },
-  row: { flexDirection: 'row', gap: 12 },
-  title: { flex: 1, fontSize: 15, fontWeight: '700', color: colors.text },
+  summary: { borderRadius: radius.xl, padding: 18, marginBottom: 16, overflow: 'hidden' },
+  summaryLabel: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.onPrimaryMuted,
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
+  summaryValue: { fontSize: 28, fontWeight: '800', color: '#FFFFFF', marginTop: 4 },
+  summaryMeta: { fontSize: 13, color: colors.onPrimaryMuted, marginTop: 2 },
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 14,
+    gap: 12,
+    marginBottom: 12,
+    ...shadow.card,
+  },
+  cardTop: { flexDirection: 'row', gap: 12 },
+  icon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  liveIcon: { backgroundColor: colors.liveSoft },
+  cardText: { flex: 1, gap: 3 },
+  title: { fontSize: 15, fontWeight: '700', color: colors.text, lineHeight: 20 },
+  meta: { fontSize: 12, color: colors.muted },
   amount: { fontSize: 15, fontWeight: '800', color: colors.text },
-  meta: { fontSize: 13, color: colors.muted },
+  amountMuted: { color: colors.muted },
+  cardBottom: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  orderId: { fontSize: 12, color: colors.muted, fontVariant: ['tabular-nums'] },
+  help: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+  },
+  helpText: { fontSize: 14, fontWeight: '700', color: colors.primary },
+  pressed: { opacity: 0.7 },
 });

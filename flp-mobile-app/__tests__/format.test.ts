@@ -1,11 +1,14 @@
 import {
+  dayLabel,
   firstName,
   formatDuration,
   formatIstDateTime,
+  formatIstFullDate,
   formatIstTime,
   formatPrice,
   formatWhen,
   initials,
+  plural,
   startsIn,
   timeAgo,
 } from '../src/lib/format';
@@ -90,5 +93,31 @@ describe('names', () => {
     expect(initials('Asha Verma')).toBe('AV');
     expect(initials('Ravi')).toBe('R');
     expect(initials(null)).toBe('?');
+  });
+});
+
+describe('dayLabel', () => {
+  const now = new Date('2026-11-26T06:00:00.000Z'); // 11:30 AM IST, Thu 26 Nov
+
+  it('names today, tomorrow and yesterday by the IST calendar', () => {
+    expect(dayLabel('2026-11-26T14:00:00.000Z', now)).toBe('Today');
+    expect(dayLabel('2026-11-26T19:00:00.000Z', now)).toBe('Tomorrow'); // 12:30 AM IST on the 27th
+    expect(dayLabel('2026-11-25T10:00:00.000Z', now)).toBe('Yesterday');
+  });
+
+  it('uses the date for other days', () => {
+    expect(dayLabel('2026-11-30T10:00:00.000Z', now)).toBe('Mon, 30 Nov');
+  });
+});
+
+describe('formatIstFullDate and plural', () => {
+  it('formats a full date in IST', () => {
+    expect(formatIstFullDate('2026-12-31T20:00:00.000Z')).toBe('1 Jan 2027');
+  });
+
+  it('pluralises counts', () => {
+    expect(plural(1, 'lesson')).toBe('1 lesson');
+    expect(plural(4, 'lesson')).toBe('4 lessons');
+    expect(plural(2, 'reply', 'replies')).toBe('2 replies');
   });
 });

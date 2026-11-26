@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { Alert } from 'react-native';
 import { apiFetch } from '../src/lib/api';
 import { AskDoubtScreen } from '../src/screens/doubts/AskDoubtScreen';
 import { navigationStub, renderWithQuery, routeApi, screenProps } from './helpers/api';
@@ -48,5 +49,28 @@ describe('AskDoubtScreen', () => {
       body: 'I do not know where to start with pricing.',
       lessonId: 'l2',
     });
+  });
+
+  it('asks before throwing away a half-written doubt', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await renderWithQuery(<AskDoubtScreen {...screenProps(params, navigation)} />);
+
+    expect(navigation.emit('beforeRemove')).toBe(false);
+    await fireEvent.changeText(screen.getByLabelText('Details'), 'Half a thought');
+    expect(navigation.emit('beforeRemove')).toBe(true);
+    expect(alert.mock.calls[0]![0]).toBe('Discard this doubt?');
+    alert.mockRestore();
+  });
+
+  it('does not ask after the doubt is posted', async () => {
+    routeApi(api, { 'POST /v1/courses/course-1/doubts': { id: 'd1' } });
+    await renderWithQuery(<AskDoubtScreen {...screenProps(params, navigation)} />);
+
+    await fireEvent.changeText(screen.getByLabelText('Title'), 'How do I price?');
+    await fireEvent.changeText(screen.getByLabelText('Details'), 'I do not know where to start with pricing.');
+    await fireEvent.press(screen.getByRole('button', { name: 'Post doubt' }));
+
+    await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
+    expect(navigation.emit('beforeRemove')).toBe(false);
   });
 });

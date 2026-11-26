@@ -97,6 +97,23 @@ describe('OtpScreen', () => {
     expect(refreshProfile).not.toHaveBeenCalled();
   });
 
+  it('verifies by itself as soon as a pasted code fills the boxes', async () => {
+    auth.verifyOtp.mockResolvedValue({ data: {}, error: null });
+    await renderOtp();
+
+    await fireEvent.changeText(screen.getByLabelText('OTP code'), 'Your FLP code is 654321');
+
+    await waitFor(() => expect(refreshProfile).toHaveBeenCalledTimes(1));
+    expect(auth.verifyOtp).toHaveBeenCalledTimes(1);
+    expect(auth.verifyOtp).toHaveBeenCalledWith({ phone: PHONE, token: '654321', type: 'sms' });
+  });
+
+  it('shows the number the code was sent to, formatted', async () => {
+    await renderOtp();
+
+    expect(screen.getByText(/\+91 98765 43210/)).toBeOnTheScreen();
+  });
+
   describe('demo OTP login', () => {
     beforeEach(() => {
       apiFetchMock.mockReset();

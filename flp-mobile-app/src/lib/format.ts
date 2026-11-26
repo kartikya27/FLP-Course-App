@@ -101,3 +101,24 @@ export function formatPhone(phone: string | null | undefined): string {
   const m = /^\+91(\d{5})(\d{5})$/.exec(phone ?? '');
   return m ? `+91 ${m[1]} ${m[2]}` : phone ?? '';
 }
+
+// "26 Nov 2026", by the IST calendar.
+export function formatIstFullDate(value: DateInput): string {
+  const d = ist(value);
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
+// A heading for a day in a list: "Today", "Tomorrow", "Yesterday", or "Thu, 26 Nov".
+export function dayLabel(value: DateInput, now: Date = new Date()): string {
+  const day = istDayKey(value);
+  const offset = (days: number) => istDayKey(new Date(now.getTime() + days * 24 * 60 * 60 * 1000));
+  if (day === offset(0)) return 'Today';
+  if (day === offset(1)) return 'Tomorrow';
+  if (day === offset(-1)) return 'Yesterday';
+  return formatIstDate(value);
+}
+
+// "1 lesson", "4 lessons".
+export function plural(count: number, word: string, many = `${word}s`): string {
+  return `${count} ${count === 1 ? word : many}`;
+}

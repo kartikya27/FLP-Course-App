@@ -2,7 +2,9 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { BlockedScreen } from '../screens/BlockedScreen';
 import { UnavailableScreen } from '../screens/UnavailableScreen';
+import { AboutScreen } from '../screens/account/AboutScreen';
 import { EditProfileScreen } from '../screens/account/EditProfileScreen';
+import { HelpScreen } from '../screens/account/HelpScreen';
 import { OrdersScreen } from '../screens/account/OrdersScreen';
 import { OtpScreen } from '../screens/auth/OtpScreen';
 import { PhoneScreen } from '../screens/auth/PhoneScreen';
@@ -36,6 +38,7 @@ function AppNavigator() {
         headerTintColor: colors.text,
         headerTitleStyle: { fontWeight: '700' },
         headerBackButtonDisplayMode: 'minimal',
+        headerStyle: { backgroundColor: colors.surface },
         contentStyle: { backgroundColor: colors.background },
       }}
     >
@@ -63,6 +66,8 @@ function AppNavigator() {
       />
       <AppStack.Screen name="EditProfile" component={EditProfileScreen} options={{ title: 'Edit profile' }} />
       <AppStack.Screen name="Orders" component={OrdersScreen} options={{ title: 'Purchase history' }} />
+      <AppStack.Screen name="Help" component={HelpScreen} options={{ title: 'Help & support' }} />
+      <AppStack.Screen name="About" component={AboutScreen} options={{ title: 'About' }} />
     </AppStack.Navigator>
   );
 }

@@ -24,6 +24,7 @@ export function routeApi(mock: jest.Mock, routes: Record<string, Handler>) {
 }
 
 export function navigationStub() {
+  const listeners = new Map<string, Set<(e: any) => void>>();
   return {
     navigate: jest.fn(),
     goBack: jest.fn(),
@@ -31,6 +32,19 @@ export function navigationStub() {
     push: jest.fn(),
     popToTop: jest.fn(),
     setOptions: jest.fn(),
+    dispatch: jest.fn(),
+    addListener: jest.fn((event: string, cb: (e: any) => void) => {
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event)!.add(cb);
+      return () => listeners.get(event)?.delete(cb);
+    }),
+    // Test-only: fires a navigation event such as 'beforeRemove'. Returns whether a screen prevented it.
+    emit(event: string): boolean {
+      let prevented = false;
+      const e = { preventDefault: () => (prevented = true), data: { action: { type: 'GO_BACK' } } };
+      listeners.get(event)?.forEach(cb => cb(e));
+      return prevented;
+    },
   };
 }
 

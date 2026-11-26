@@ -77,4 +77,21 @@ describe('CourseDetailScreen', () => {
 
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeOnTheScreen();
   });
+
+  it('shows the teacher, what is included, and folds a section away', async () => {
+    await show();
+
+    expect(screen.getByText('Meera Kapoor')).toBeOnTheScreen();
+    expect(screen.getByText('4 lessons')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: /Daily habits/ }));
+
+    expect(screen.queryByText('Pricing basics')).toBeNull();
+    expect(screen.getByText('Welcome')).toBeOnTheScreen();
+  });
+
+  it('marks free previews for a student who has not bought the course', async () => {
+    await show();
+
+    expect(screen.getByText('FREE PREVIEW')).toBeOnTheScreen();
+  });
 });

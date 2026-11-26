@@ -37,6 +37,8 @@ export type AppStackParamList = {
   AskDoubt: { courseId: string; courseTitle: string; lessonId?: string; lessonTitle?: string };
   EditProfile: undefined;
   Orders: undefined;
+  Help: undefined;
+  About: undefined;
 };
 
 export type AppScreenProps<T extends keyof AppStackParamList> = NativeStackScreenProps<AppStackParamList, T>;

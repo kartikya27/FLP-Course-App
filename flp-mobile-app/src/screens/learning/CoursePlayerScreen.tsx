@@ -1,15 +1,48 @@
-import { CalendarClock, CheckCircle2, FileText, Lock, MessageCircleQuestion, PlayCircle } from 'lucide-react-native';
+import {
+  CalendarClock,
+  CheckCircle2,
+  ChevronRight,
+  FileText,
+  Info,
+  Lock,
+  MessageCircleQuestion,
+  PlayCircle,
+  RotateCcw,
+  Trophy,
+  type LucideIcon,
+} from 'lucide-react-native';
 import { useEffect } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useCourse } from '../../api/hooks';
+import type { LessonSummary } from '../../api/types';
 import { formatDuration, formatWhen } from '../../lib/format';
 import type { AppScreenProps } from '../../navigation/types';
 import { Button } from '../../ui/Button';
-import { Card } from '../../ui/Card';
-import { ListRow } from '../../ui/ListRow';
-import { ProgressBar } from '../../ui/ProgressBar';
-import { ErrorView, LoadingView } from '../../ui/StateViews';
-import { colors, radius, typography } from '../../ui/theme';
+import { Gradient } from '../../ui/Gradient';
+import { ProgressRing } from '../../ui/ProgressRing';
+import { ListSkeleton } from '../../ui/Skeleton';
+import { EmptyState, ErrorView } from '../../ui/StateViews';
+import { colors, radius, shadow } from '../../ui/theme';
+
+const kind = (l: LessonSummary) => (l.type === 'video' ? 'Video' : l.type === 'pdf' ? 'PDF' : 'Reading');
+
+function QuickAction({ icon: Icon, label, onPress }: { icon: LucideIcon; label: string; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+    >
+      <View style={styles.actionIcon}>
+        <Icon size={18} color={colors.primary} />
+      </View>
+      <Text style={styles.actionText} numberOfLines={2}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
 
 // "Course running" page: progress, what's next, and the full curriculum.
 export function CoursePlayerScreen({ navigation, route }: AppScreenProps<'CoursePlayer'>) {
@@ -20,128 +53,301 @@ export function CoursePlayerScreen({ navigation, route }: AppScreenProps<'Course
     if (course.data) navigation.setOptions({ title: course.data.title });
   }, [course.data, navigation]);
 
-  if (course.isPending) return <LoadingView />;
+  if (course.isPending) {
+    return (
+      <View style={styles.loading}>
+        <ListSkeleton rows={4} variant="card" />
+      </View>
+    );
+  }
   if (course.isError) return <ErrorView onRetry={() => course.refetch()} />;
   const c = course.data;
 
   if (!c.isEnrolled) {
     return (
-      <View style={styles.locked}>
-        <Lock size={32} color={colors.muted} />
-        <Text style={[typography.heading, styles.lockedTitle]}>You don't have this course yet</Text>
-        <Button title="View course" onPress={() => navigation.replace('CourseDetail', { slug })} />
-      </View>
+      <EmptyState
+        icon={Lock}
+        title="You don't have this course yet"
+        message="Buy or enroll to unlock every lesson and track your progress."
+        action="View course"
+        onAction={() => navigation.replace('CourseDetail', { slug })}
+      />
     );
   }
 
   const lessons = c.sections.flatMap(s => s.lessons);
   const next = lessons.find(l => !l.isCompleted);
-  const done = c.progress?.completedLessons ?? 0;
+  const nextSection = next ? c.sections.find(s => s.lessons.some(l => l.id === next.id)) : undefined;
+  const done = c.progress?.completedLessons ?? lessons.filter(l => l.isCompleted).length;
   const total = c.progress?.totalLessons ?? lessons.length;
+  const ratio = total ? done / total : 0;
+  const openLesson = (id: string) => navigation.navigate('Lesson', { lessonId: id });
+  const upcomingLive = c.liveClasses.filter(lc => lc.status === 'scheduled' || lc.status === 'live');
 
   return (
-    <ScrollView style={styles.fill} contentContainerStyle={styles.content}>
-      <Card style={styles.hero}>
-        <Text style={styles.heroLabel}>YOUR PROGRESS</Text>
-        <Text style={styles.heroPercent}>{total ? Math.round((done / total) * 100) : 0}%</Text>
-        <ProgressBar value={total ? done / total : 0} height={8} />
-        <Text style={styles.heroText}>
-          {done} of {total} lessons completed
-        </Text>
-      </Card>
+    <ScrollView
+      style={styles.fill}
+      contentContainerStyle={styles.content}
+      refreshControl={
+        <RefreshControl
+          refreshing={course.isRefetching}
+          onRefresh={() => {
+            course.refetch();
+          }}
+          tintColor={colors.primary}
+        />
+      }
+    >
+      <Gradient from={colors.primaryDeep} to={colors.primary} style={styles.hero}>
+        <ProgressRing value={ratio} size={92}>
+          <Text style={styles.ringPercent}>{Math.round(ratio * 100)}%</Text>
+        </ProgressRing>
+        <View style={styles.heroText}>
+          <Text style={styles.heroLabel}>YOUR PROGRESS</Text>
+          <Text style={styles.heroTitle} numberOfLines={2}>
+            {c.title}
+          </Text>
+          <Text style={styles.heroSub}>
+            {done} of {total} lessons done
+          </Text>
+        </View>
+      </Gradient>
 
       {next ? (
-        <Card style={styles.next}>
+        <View style={styles.next}>
           <Text style={styles.nextLabel}>{done === 0 ? 'START HERE' : 'UP NEXT'}</Text>
           <Text style={styles.nextTitle}>{next.title}</Text>
           <Text style={styles.nextMeta}>
-            {next.type === 'video' ? 'Video' : 'Reading'}
+            {nextSection ? `${nextSection.title} · ` : ''}
+            {kind(next)}
             {next.durationSeconds ? ` · ${formatDuration(next.durationSeconds)}` : ''}
           </Text>
           <Button
             title={done === 0 ? 'Start course' : 'Resume'}
             icon={PlayCircle}
-            onPress={() => navigation.navigate('Lesson', { lessonId: next.id })}
+            onPress={() => openLesson(next.id)}
           />
-        </Card>
+        </View>
       ) : (
-        <Card style={styles.next}>
-          <Text style={styles.nextLabel}>ALL DONE</Text>
-          <Text style={styles.nextTitle}>You finished every lesson. Well done!</Text>
-        </Card>
+        <View style={[styles.next, styles.finished]}>
+          <Trophy size={26} color={colors.success} />
+          <Text style={styles.finishedTitle}>Course completed</Text>
+          <Text style={styles.nextMeta}>You finished every lesson. Well done!</Text>
+          {lessons[0] ? (
+            <Button
+              title="Watch again"
+              variant="secondary"
+              icon={RotateCcw}
+              onPress={() => openLesson(lessons[0]!.id)}
+            />
+          ) : null}
+        </View>
       )}
 
-      <ListRow
-        icon={MessageCircleQuestion}
-        title="Course Q&A"
-        subtitle="Ask a doubt or help another student"
-        onPress={() => navigation.navigate('CourseDoubts', { courseId: c.id, courseTitle: c.title })}
-      />
-      {c.liveClasses.map(lc => (
-        <ListRow
-          key={lc.id}
-          icon={CalendarClock}
-          title={lc.title}
-          subtitle={`Live · ${formatWhen(lc.startsAt)}`}
-          onPress={() => navigation.navigate('LiveClass', { id: lc.id })}
+      <View style={styles.actions}>
+        <QuickAction
+          icon={MessageCircleQuestion}
+          label="Course Q&A"
+          onPress={() => navigation.navigate('CourseDoubts', { courseId: c.id, courseTitle: c.title })}
         />
-      ))}
+        <QuickAction icon={Info} label="Course details" onPress={() => navigation.navigate('CourseDetail', { slug })} />
+        {upcomingLive[0] ? (
+          <QuickAction
+            icon={CalendarClock}
+            label="Next live class"
+            onPress={() => navigation.navigate('LiveClass', { id: upcomingLive[0]!.id })}
+          />
+        ) : null}
+      </View>
 
-      <Text style={[typography.heading, styles.heading]}>Curriculum</Text>
-      {c.sections.map((section, index) => (
-        <View key={section.id} style={styles.section}>
-          <Text style={styles.sectionTitle}>
-            {index + 1}. {section.title}
+      {upcomingLive.length ? (
+        <>
+          <Text accessibilityRole="header" style={styles.heading}>
+            Live classes
           </Text>
-          {section.lessons.map(lesson => (
+          {upcomingLive.map(lc => (
             <Pressable
-              key={lesson.id}
+              key={lc.id}
               accessibilityRole="button"
-              accessibilityLabel={lesson.title}
-              onPress={() => navigation.navigate('Lesson', { lessonId: lesson.id })}
-              style={({ pressed }) => [styles.lesson, lesson.id === next?.id && styles.current, pressed && styles.pressed]}
+              accessibilityLabel={lc.title}
+              onPress={() => navigation.navigate('LiveClass', { id: lc.id })}
+              style={({ pressed }) => [styles.liveRow, pressed && styles.pressed]}
             >
-              {lesson.isCompleted ? (
-                <CheckCircle2 size={20} color={colors.success} />
-              ) : lesson.type === 'video' ? (
-                <PlayCircle size={20} color={colors.primary} />
-              ) : (
-                <FileText size={19} color={colors.primary} />
-              )}
-              <View style={styles.lessonBody}>
-                <Text style={styles.lessonTitle}>{lesson.title}</Text>
-                {lesson.durationSeconds ? (
-                  <Text style={styles.lessonMeta}>{formatDuration(lesson.durationSeconds)}</Text>
-                ) : null}
+              <View style={[styles.liveIcon, lc.status === 'live' && styles.liveIconOn]}>
+                <CalendarClock size={18} color={lc.status === 'live' ? colors.live : colors.primary} />
               </View>
+              <View style={styles.lessonBody}>
+                <Text style={styles.lessonTitle}>{lc.title}</Text>
+                <Text style={styles.lessonMeta}>{lc.status === 'live' ? 'Live now' : formatWhen(lc.startsAt)}</Text>
+              </View>
+              <ChevronRight size={18} color={colors.muted} />
             </Pressable>
           ))}
-        </View>
-      ))}
+        </>
+      ) : null}
+
+      <Text accessibilityRole="header" style={styles.heading}>
+        Curriculum
+      </Text>
+      {c.sections.map((section, index) => {
+        const sectionDone = section.lessons.filter(l => l.isCompleted).length;
+        return (
+          <View key={section.id} style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>
+                {index + 1}. {section.title}
+              </Text>
+              <Text style={[styles.sectionCount, sectionDone === section.lessons.length && styles.sectionCountDone]}>
+                {sectionDone}/{section.lessons.length}
+              </Text>
+            </View>
+            {section.lessons.map(lesson => {
+              const current = lesson.id === next?.id;
+              return (
+                <Pressable
+                  key={lesson.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${lesson.title}${lesson.isCompleted ? ', completed' : ''}`}
+                  onPress={() => openLesson(lesson.id)}
+                  style={({ pressed }) => [styles.lesson, current && styles.current, pressed && styles.pressed]}
+                >
+                  {lesson.isCompleted ? (
+                    <CheckCircle2 size={20} color={colors.success} />
+                  ) : lesson.type === 'video' ? (
+                    <PlayCircle size={20} color={colors.primary} />
+                  ) : (
+                    <FileText size={19} color={colors.primary} />
+                  )}
+                  <View style={styles.lessonBody}>
+                    <Text style={[styles.lessonTitle, lesson.isCompleted && styles.lessonDone]}>{lesson.title}</Text>
+                    <Text style={styles.lessonMeta}>
+                      {kind(lesson)}
+                      {lesson.durationSeconds ? ` · ${formatDuration(lesson.durationSeconds)}` : ''}
+                    </Text>
+                  </View>
+                  {current ? (
+                    <View style={styles.nowPill}>
+                      <Text style={styles.nowPillText}>Up next</Text>
+                    </View>
+                  ) : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        );
+      })}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.background },
+  loading: { flex: 1, padding: 20, backgroundColor: colors.background },
   content: { padding: 20, paddingBottom: 40 },
-  locked: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 12 },
-  lockedTitle: { textAlign: 'center' },
-  hero: { padding: 18, gap: 8, backgroundColor: colors.primary, borderColor: colors.primary },
-  heroLabel: { fontSize: 11, fontWeight: '700', color: colors.onPrimaryMuted, letterSpacing: 0.6 },
-  heroPercent: { fontSize: 34, fontWeight: '800', color: '#FFFFFF' },
-  heroText: { fontSize: 13, color: colors.onPrimaryMuted },
-  next: { padding: 16, gap: 4, marginTop: 14, marginBottom: 8 },
-  nextLabel: { fontSize: 11, fontWeight: '700', color: colors.primary, letterSpacing: 0.6 },
-  nextTitle: { fontSize: 17, fontWeight: '700', color: colors.text },
+  hero: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+    padding: 18,
+    borderRadius: radius.xl,
+    overflow: 'hidden',
+  },
+  ringPercent: { color: '#FFFFFF', fontSize: 22, fontWeight: '800' },
+  heroText: { flex: 1, gap: 4 },
+  heroLabel: { fontSize: 11, fontWeight: '800', color: colors.onPrimaryMuted, letterSpacing: 0.8 },
+  heroTitle: { fontSize: 17, fontWeight: '800', color: '#FFFFFF', lineHeight: 22 },
+  heroSub: { fontSize: 13, color: colors.onPrimaryMuted },
+  next: {
+    padding: 16,
+    gap: 4,
+    marginTop: 14,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...shadow.card,
+  },
+  nextLabel: { fontSize: 11, fontWeight: '800', color: colors.primary, letterSpacing: 0.8 },
+  nextTitle: { fontSize: 18, fontWeight: '800', color: colors.text, lineHeight: 24 },
   nextMeta: { fontSize: 13, color: colors.muted },
-  heading: { marginTop: 20, marginBottom: 6 },
-  section: { marginTop: 10 },
-  sectionTitle: { fontSize: 13, fontWeight: '700', color: colors.textSecondary, marginBottom: 4 },
-  lesson: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 8, borderRadius: radius.md },
+  finished: { alignItems: 'flex-start', backgroundColor: colors.successSoft, borderColor: '#BBF7D0' },
+  finishedTitle: { fontSize: 18, fontWeight: '800', color: colors.text, marginTop: 4 },
+  actions: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  action: {
+    flex: 1,
+    padding: 12,
+    gap: 8,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  actionIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionText: { fontSize: 13, fontWeight: '700', color: colors.text },
+  pressed: { opacity: 0.75 },
+  heading: { fontSize: 18, fontWeight: '800', color: colors.text, marginTop: 24, marginBottom: 8 },
+  liveRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    marginBottom: 8,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  liveIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  liveIconOn: { backgroundColor: colors.liveSoft },
+  section: {
+    marginTop: 10,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: 6,
+    paddingHorizontal: 6,
+  },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingVertical: 8 },
+  sectionTitle: { flex: 1, fontSize: 14, fontWeight: '800', color: colors.text },
+  sectionCount: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.textSecondary,
+    backgroundColor: colors.background,
+    borderRadius: radius.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    overflow: 'hidden',
+  },
+  sectionCountDone: { color: colors.success, backgroundColor: colors.successSoft },
+  lesson: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 11,
+    paddingHorizontal: 8,
+    borderRadius: radius.md,
+  },
   current: { backgroundColor: colors.primarySoft },
-  pressed: { opacity: 0.7 },
   lessonBody: { flex: 1 },
   lessonTitle: { fontSize: 15, fontWeight: '600', color: colors.text },
+  lessonDone: { color: colors.textSecondary },
   lessonMeta: { fontSize: 12, color: colors.muted, marginTop: 2 },
+  nowPill: { backgroundColor: colors.primary, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3 },
+  nowPillText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
 });

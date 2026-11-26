@@ -53,4 +53,25 @@ describe('ProfileSetupScreen', () => {
     });
   });
 
+  it('lets the student go back and use another number', async () => {
+    const signOut = jest.fn().mockResolvedValue(undefined);
+    useSession.setState({ signOut });
+    await render(<ProfileSetupScreen />);
+
+    expect(screen.getByText(/\+91 98765 43210/)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Use another number' }));
+
+    expect(signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves from the keyboard on the last field', async () => {
+    apiFetchMock.mockResolvedValue(makeProfile({ fullName: 'Asha Verma', email: 'asha@example.com' }));
+    await render(<ProfileSetupScreen />);
+
+    await fireEvent.changeText(screen.getByLabelText('Full name'), 'Asha Verma');
+    await fireEvent.changeText(screen.getByLabelText('Email (optional)'), 'asha@example.com');
+    await fireEvent(screen.getByLabelText('Email (optional)'), 'submitEditing');
+
+    await waitFor(() => expect(useSession.getState().status).toBe('ready'));
+  });
 });
