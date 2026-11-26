@@ -1,10 +1,34 @@
+import { createHash } from 'node:crypto';
+
 export type BunnyVideoStatus = 'processing' | 'finished' | 'failed';
+
+// What the admin panel needs to upload one file straight to Bunny (TUS), without our API key.
+export interface BunnyUpload {
+  videoId: string;
+  libraryId: string;
+  // Unix seconds after which the signature stops working.
+  expiresAt: number;
+  signature: string;
+  endpoint: string;
+}
+
+export const BUNNY_TUS_ENDPOINT = 'https://video.bunnycdn.com/tusupload';
+const UPLOAD_WINDOW_S = 6 * 60 * 60;
+
+// Bunny's presigned TUS upload: sha256(library_id + api_key + expiration_time + video_id).
+export function signBunnyUpload(opts: { libraryId: string; apiKey: string; videoId: string; expiresAt: number }): string {
+  return createHash('sha256')
+    .update(`${opts.libraryId}${opts.apiKey}${opts.expiresAt}${opts.videoId}`)
+    .digest('hex');
+}
 
 // Bunny Stream: FLP's own video storage. Recordings are copied in by URL, so no file passes through us.
 export interface BunnyStream {
   // Asks Bunny to download the file at `url`; returns the new video's id.
   fetchVideo(url: string, title: string): Promise<string>;
   videoStatus(videoId: string): Promise<BunnyVideoStatus>;
+  // Creates an empty video and signs an upload for it.
+  createUpload(title: string): Promise<BunnyUpload>;
 }
 
 const API = 'https://video.bunnycdn.com';
@@ -38,6 +62,19 @@ export function createBunnyStream(opts: {
       const match = items.find((v) => v.title === title);
       if (!match) throw new Error('Bunny accepted the file but the video was not found');
       return match.guid;
+    },
+    async createUpload(title) {
+      const video = await call('/videos', { method: 'POST', body: JSON.stringify({ title }) });
+      const videoId = video.guid;
+      if (typeof videoId !== 'string' || !videoId) throw new Error('Bunny did not return the new video id');
+      const expiresAt = Math.floor(Date.now() / 1000) + UPLOAD_WINDOW_S;
+      return {
+        videoId,
+        libraryId: opts.libraryId,
+        expiresAt,
+        signature: signBunnyUpload({ libraryId: opts.libraryId, apiKey: opts.apiKey, videoId, expiresAt }),
+        endpoint: BUNNY_TUS_ENDPOINT,
+      };
     },
     async videoStatus(videoId) {
       const video = await call(`/videos/${encodeURIComponent(videoId)}`);

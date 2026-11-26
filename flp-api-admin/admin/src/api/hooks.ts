@@ -166,6 +166,21 @@ export function useUpdateLesson(courseId: string) {
   )
 }
 
+export interface VideoUploadTicket {
+  videoId: string
+  libraryId: string
+  expiresAt: number
+  signature: string
+  endpoint: string
+}
+
+// Creates an empty Bunny video and a signed upload; the file then goes straight to Bunny.
+export function useCreateVideoUpload() {
+  return useMutation({
+    mutationFn: (title: string) => apiFetch<VideoUploadTicket>('/v1/admin/videos/uploads', json('POST', { title })),
+  })
+}
+
 export function useDeleteLesson(courseId: string) {
   return useCourseMutation(courseId, (id: string) => apiFetch(`/v1/admin/lessons/${id}`, { method: 'DELETE' }))
 }

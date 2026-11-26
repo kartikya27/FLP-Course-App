@@ -111,6 +111,7 @@ const app = await buildApp({
   zoom,
   zoomApi,
   zoomWebhookSecret: env.ZOOM_WEBHOOK_SECRET,
+  bunny,
   playback,
   verifyToken: createCompositeVerifier({
     demo: demo?.auth,

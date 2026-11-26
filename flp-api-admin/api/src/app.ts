@@ -11,6 +11,8 @@ import type { Db } from './db/client.js';
 import { errorHandler, notFoundHandler } from './lib/errors.js';
 import type { TokenVerifier } from './lib/token-verifier.js';
 import { adminCategoriesRoutes } from './modules/admin/categories.admin.routes.js';
+import { adminVideoUploadRoutes } from './modules/admin/videos.admin.routes.js';
+import type { BunnyStream } from './modules/bunny/bunny-stream.js';
 import { adminCoursesRoutes } from './modules/admin/courses.admin.routes.js';
 import { adminDashboardRoutes } from './modules/admin/dashboard.admin.routes.js';
 import { adminLiveRoutes } from './modules/admin/live.admin.routes.js';
@@ -50,6 +52,8 @@ export interface BuildAppOptions {
   provisionAuthUser?: ProvisionAuthUser;
   // Removes logins when an admin deletes a student or teacher; omitted when it can't (503).
   deleteAuthUser?: DeleteAuthUser;
+  // Bunny Stream: direct lesson uploads from the admin panel; omitted until its keys are configured.
+  bunny?: BunnyStream;
   // Signs video playback URLs; omitted in production until Bunny Stream is configured.
   playback?: PlaybackProvider;
   // Razorpay; omitted until keys are configured (paid orders then answer 503).
@@ -73,7 +77,12 @@ export async function buildApp(opts: BuildAppOptions) {
   app.setNotFoundHandler(notFoundHandler);
 
   await app.register(helmet);
-  await app.register(cors, { origin: opts.corsOrigins ?? false });
+  // @fastify/cors only allows GET, HEAD and POST unless told otherwise; the admin panel also edits
+  // (PATCH, PUT) and deletes.
+  await app.register(cors, {
+    origin: opts.corsOrigins ?? false,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
+  });
   // Only routes that opt in through config.rateLimit are limited. Runs after authentication.
   await app.register(rateLimit, {
     global: false,
@@ -98,6 +107,7 @@ export async function buildApp(opts: BuildAppOptions) {
   await app.register(adminDashboardRoutes, { db: opts.db });
   await app.register(adminCoursesRoutes, { db: opts.db });
   await app.register(adminCategoriesRoutes, { db: opts.db });
+  await app.register(adminVideoUploadRoutes, { bunny: opts.bunny });
   await app.register(adminLiveRoutes, { db: opts.db, zoomApi: opts.zoomApi });
   await app.register(staffLiveRoutes, { db: opts.db, zoomApi: opts.zoomApi });
   await app.register(adminStudentsRoutes, { db: opts.db, provisionAuthUser: opts.provisionAuthUser });

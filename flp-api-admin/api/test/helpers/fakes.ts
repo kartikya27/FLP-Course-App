@@ -51,6 +51,7 @@ export interface FakeBunny extends BunnyStream {
   fetched: Array<{ url: string; title: string }>;
   statuses: Map<string, BunnyVideoStatus>;
   failNextFetch: boolean;
+  uploads: string[];
 }
 
 export function createFakeBunny(): FakeBunny {
@@ -59,6 +60,12 @@ export function createFakeBunny(): FakeBunny {
     fetched: [],
     statuses: new Map(),
     failNextFetch: false,
+    uploads: [],
+    async createUpload(title) {
+      fake.uploads.push(title);
+      const videoId = `bunny-upload-${next++}`;
+      return { videoId, libraryId: 'lib-1', expiresAt: 2_000_000_000, signature: 'sig', endpoint: 'https://video.bunnycdn.com/tusupload' };
+    },
     async fetchVideo(url, title) {
       if (fake.failNextFetch) {
         fake.failNextFetch = false;

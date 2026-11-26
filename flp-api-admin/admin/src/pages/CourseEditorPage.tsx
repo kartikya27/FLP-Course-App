@@ -33,6 +33,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { paiseToRupees, rupeesToPaise } from '@/lib/format'
+import { VideoUpload } from '@/components/VideoUpload'
 
 function move<T>(items: T[], index: number, delta: -1 | 1): T[] {
   const next = [...items]
@@ -176,6 +177,8 @@ function LessonForm({
   const [minutes, setMinutes] = useState(lesson?.durationSeconds ? String(Math.round(lesson.durationSeconds / 60)) : '')
   const [free, setFree] = useState(lesson?.isFreePreview ?? false)
   const [videoId, setVideoId] = useState(lesson?.bunnyVideoId ?? '')
+  const [uploading, setUploading] = useState(false)
+  const [showVideoId, setShowVideoId] = useState(false)
   const [body, setBody] = useState(lesson?.body ?? '')
   const [error, setError] = useState<string | null>(null)
 
@@ -201,7 +204,7 @@ function LessonForm({
     <form onSubmit={submit} className="space-y-4">
       <DialogHeader>
         <DialogTitle>{lesson ? 'Edit lesson' : 'New lesson'}</DialogTitle>
-        <DialogDescription>Videos play from Bunny Stream once it is connected.</DialogDescription>
+        <DialogDescription>Upload the video here; students watch it in the app.</DialogDescription>
       </DialogHeader>
       <Field id="lesson-title" label="Lesson title">
         <Input id="lesson-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={150} />
@@ -219,9 +222,25 @@ function LessonForm({
         </Field>
       </div>
       {type === 'video' ? (
-        <Field id="lesson-video" label="Bunny video ID" hint="From the Bunny Stream library">
-          <Input id="lesson-video" value={videoId} onChange={(e) => setVideoId(e.target.value)} />
-        </Field>
+        <div className="space-y-2">
+          <Label>Video</Label>
+          <VideoUpload
+            title={title}
+            hasVideo={Boolean(videoId.trim())}
+            onUploaded={setVideoId}
+            onUploadingChange={setUploading}
+            onDuration={(seconds) => setMinutes((m) => m || String(Math.max(1, Math.round(seconds / 60))))}
+          />
+          {showVideoId ? (
+            <Field id="lesson-video" label="Bunny video ID" hint="Only if the video is already in the Bunny Stream library">
+              <Input id="lesson-video" value={videoId} onChange={(e) => setVideoId(e.target.value)} />
+            </Field>
+          ) : (
+            <button type="button" className="text-muted-foreground text-xs underline" onClick={() => setShowVideoId(true)}>
+              Already in Bunny? Enter its video ID
+            </button>
+          )}
+        </div>
       ) : null}
       {type === 'text' ? (
         <Field id="lesson-body" label="Lesson text" hint="Leave a blank line between paragraphs">
@@ -234,8 +253,8 @@ function LessonForm({
       </div>
       {error ? <p className="text-destructive text-sm">{error}</p> : null}
       <DialogFooter>
-        <Button type="submit" disabled={add.isPending || update.isPending}>
-          Save lesson
+        <Button type="submit" disabled={add.isPending || update.isPending || uploading}>
+          {uploading ? 'Uploading…' : 'Save lesson'}
         </Button>
       </DialogFooter>
     </form>
