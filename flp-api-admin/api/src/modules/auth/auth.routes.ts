@@ -90,10 +90,16 @@ export const authRoutes: FastifyPluginAsyncZod<{
         throw new AppError(404, 'NOT_FOUND', 'Route not found');
       }
       const email = request.body.email.trim().toLowerCase();
-      const wrong = () => new AppError(401, 'INVALID_CREDENTIALS', 'Wrong email or password');
+      // The reason goes to the server log (never the email or password) so a wrong setting is easy to spot.
+      const wrong = (reason: string) => {
+        request.log.warn(`Demo staff login refused: ${reason}`);
+        return new AppError(401, 'INVALID_CREDENTIALS', 'Wrong email or password');
+      };
 
       if (demo.admin && secretsMatch(email, demo.admin.email.toLowerCase())) {
-        if (!secretsMatch(request.body.password, demo.admin.password)) throw wrong();
+        if (!secretsMatch(request.body.password, demo.admin.password)) {
+          throw wrong('this is the demo admin email, but the password does not match DEMO_ADMIN_PASSWORD');
+        }
         const [existing] = await db
           .select({ id: profiles.id })
           .from(profiles)
@@ -105,11 +111,16 @@ export const authRoutes: FastifyPluginAsyncZod<{
         return issue(profile);
       }
 
-      if (!demo.teacherPassword || !secretsMatch(request.body.password, demo.teacherPassword)) throw wrong();
+      if (!demo.teacherPassword) {
+        throw wrong('not the demo admin email (DEMO_ADMIN_EMAIL), and teacher logins are off (no DEMO_TEACHER_PASSWORD)');
+      }
+      if (!secretsMatch(request.body.password, demo.teacherPassword)) {
+        throw wrong('not the demo admin email, and the password does not match DEMO_TEACHER_PASSWORD');
+      }
       const [teacher] = await db.select().from(teachers).where(eq(sql`lower(${teachers.email})`, email));
-      if (!teacher || teacher.status !== 'active') throw wrong();
+      if (!teacher || teacher.status !== 'active') throw wrong('no active teacher has this email');
       const profile = await ensureTeacherLogin(db, teacher, provisionAuthUser);
-      if (!profile || profile.status === 'blocked') throw wrong();
+      if (!profile || profile.status === 'blocked') throw wrong('this teacher has no login or is blocked');
       return issue(profile);
     },
   );

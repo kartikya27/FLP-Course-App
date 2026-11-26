@@ -118,6 +118,11 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   });
 }
 
+for (const name of ['DEMO_ADMIN_PASSWORD', 'DEMO_TEACHER_PASSWORD', 'DEMO_ADMIN_EMAIL'] as const) {
+  const value = env[name];
+  if (value && value !== value.trim()) app.log.warn(`${name} starts or ends with a space; logins must include it`);
+}
+
 app.log.info(
   {
     appEnv: env.APP_ENV,

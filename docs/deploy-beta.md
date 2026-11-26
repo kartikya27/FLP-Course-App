@@ -141,7 +141,22 @@ If a setting is missing, the admin shows a page naming it instead of going blank
 
 **Do not deploy the API on Vercel.** It must stay running to end classes and copy recordings every minute; Vercel functions stop between requests. Use the host in step 2.
 
-Log in with `DEMO_ADMIN_EMAIL` / `DEMO_ADMIN_PASSWORD`. Add teachers with their real email addresses; each one logs in with their email and `DEMO_TEACHER_PASSWORD`.
+### Admin login stored in the database (recommended)
+
+This creates the admin in Supabase Auth, which stores the password hashed in the database, so it doesn't depend on any server setting. Run it from your computer:
+
+```bash
+npm run seed:admin:hosted -w api -- --email admin@flpworldwide.com
+```
+
+- Run it from the `flp-api-admin` folder. It uses `api/.env.hostinger`.
+- It asks for the password twice and doesn't show it as you type.
+- Run it again any time to change the password.
+- Log in to the admin panel with that email and password. If the demo login doesn't match, the panel uses this login automatically.
+
+The demo login (`DEMO_ADMIN_EMAIL` / `DEMO_ADMIN_PASSWORD`) still works too. If it refuses you, the reason is written to Hostinger → Runtime logs, e.g. "Demo staff login refused: … does not match DEMO_ADMIN_PASSWORD".
+
+Teachers log in with their email and `DEMO_TEACHER_PASSWORD`.
 
 ### Where every key goes
 

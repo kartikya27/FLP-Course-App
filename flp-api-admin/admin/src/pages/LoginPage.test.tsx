@@ -36,6 +36,22 @@ describe('LoginPage', () => {
     apiFetch.mockReset()
   })
 
+  it('shows and hides the password', async () => {
+    primeAuthMock(auth, null)
+    renderLogin()
+
+    const field = await screen.findByLabelText('Password')
+    await userEvent.type(field, 'Softcon89!')
+    expect(field).toHaveAttribute('type', 'password')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show password' }))
+    expect(field).toHaveAttribute('type', 'text')
+    expect(field).toHaveValue('Softcon89!')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Hide password' }))
+    expect(field).toHaveAttribute('type', 'password')
+  })
+
   it('shows required-field messages when submitted empty', async () => {
     primeAuthMock(auth, null)
     renderLogin()

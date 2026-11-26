@@ -96,6 +96,30 @@ describe('demo staff login', () => {
       }
     });
 
+    it('says in the server log why a login was refused, without the email or password', async () => {
+      const lines: string[] = [];
+      const logged = await createTestContext({
+        demoAdmin: ADMIN,
+        demoTeacherPassword: TEACHER_PASSWORD,
+        logger: { level: 'warn', stream: { write: (line: string) => lines.push(line) } },
+      });
+      try {
+        await logged.app.inject({ method: 'POST', url: '/v1/auth/demo-staff', payload: { ...ADMIN, password: 'Typo-pass-1' } });
+        await logged.app.inject({
+          method: 'POST',
+          url: '/v1/auth/demo-staff',
+          payload: { email: 'someone@flp.com', password: 'Typo-pass-2' },
+        });
+      } finally {
+        await logged.close();
+      }
+
+      const text = lines.join('\n');
+      expect(text).toContain('Demo staff login refused: this is the demo admin email, but the password does not match DEMO_ADMIN_PASSWORD');
+      expect(text).toContain('Demo staff login refused: not the demo admin email, and the password does not match DEMO_TEACHER_PASSWORD');
+      for (const secret of ['Typo-pass-1', 'Typo-pass-2', 'admin@flp.com', 'someone@flp.com']) expect(text).not.toContain(secret);
+    });
+
     it('rejects a wrong password', async () => {
       const res = await login({ ...ADMIN, password: 'nope' });
 
