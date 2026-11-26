@@ -29,7 +29,9 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     headers.set('Content-Type', 'application/json')
   }
 
-  const res = await fetch(`${import.meta.env.VITE_API_URL}${path}`, { ...init, headers })
+  // A trailing "/" on the setting would make "//v1/…", which the API doesn't know.
+  const base = import.meta.env.VITE_API_URL.replace(/\/+$/, '')
+  const res = await fetch(`${base}${path}`, { ...init, headers })
 
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as {
