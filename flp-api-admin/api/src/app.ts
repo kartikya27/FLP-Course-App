@@ -10,6 +10,7 @@ import {
 import type { Db } from './db/client.js';
 import { errorHandler, notFoundHandler } from './lib/errors.js';
 import type { TokenVerifier } from './lib/token-verifier.js';
+import { adminCategoriesRoutes } from './modules/admin/categories.admin.routes.js';
 import { adminCoursesRoutes } from './modules/admin/courses.admin.routes.js';
 import { adminDashboardRoutes } from './modules/admin/dashboard.admin.routes.js';
 import { adminLiveRoutes } from './modules/admin/live.admin.routes.js';
@@ -96,6 +97,7 @@ export async function buildApp(opts: BuildAppOptions) {
   await app.register(doubtsRoutes, { db: opts.db });
   await app.register(adminDashboardRoutes, { db: opts.db });
   await app.register(adminCoursesRoutes, { db: opts.db });
+  await app.register(adminCategoriesRoutes, { db: opts.db });
   await app.register(adminLiveRoutes, { db: opts.db, zoomApi: opts.zoomApi });
   await app.register(staffLiveRoutes, { db: opts.db, zoomApi: opts.zoomApi });
   await app.register(adminStudentsRoutes, { db: opts.db, provisionAuthUser: opts.provisionAuthUser });

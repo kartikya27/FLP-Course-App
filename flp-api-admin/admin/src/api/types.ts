@@ -11,6 +11,11 @@ export interface Category {
   slug: string
 }
 
+export interface AdminCategory extends Category {
+  sortOrder: number
+  courseCount: number
+}
+
 export interface AdminCourseRow {
   id: string
   slug: string

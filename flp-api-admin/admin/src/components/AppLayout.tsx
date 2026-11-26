@@ -9,6 +9,7 @@ import {
   Radio,
   Receipt,
   Settings,
+  Tags,
   Users,
   type LucideIcon,
 } from 'lucide-react'
@@ -82,6 +83,7 @@ export function AppLayout() {
           title: 'Catalogue',
           items: [
             { to: '/courses', label: 'Courses', icon: BookOpen },
+            { to: '/categories', label: 'Categories', icon: Tags },
             { to: '/teachers', label: 'Teachers', icon: GraduationCap },
           ],
         },

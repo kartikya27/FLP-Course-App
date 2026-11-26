@@ -4,6 +4,7 @@ import { HomeRoute } from '@/components/HomeRoute'
 import { AdminOnly, RequireStaff } from '@/components/RequireStaff'
 import { BatchDetailPage } from '@/pages/BatchDetailPage'
 import { BatchesPage } from '@/pages/BatchesPage'
+import { CategoriesPage } from '@/pages/CategoriesPage'
 import { CourseEditorPage } from '@/pages/CourseEditorPage'
 import { CoursesPage } from '@/pages/CoursesPage'
 import { DoubtsPage } from '@/pages/DoubtsPage'
@@ -36,6 +37,7 @@ export const appRoutes: RouteObject[] = [
             children: [
               { path: 'courses', element: <CoursesPage /> },
               { path: 'courses/:id', element: <CourseEditorPage /> },
+              { path: 'categories', element: <CategoriesPage /> },
               { path: 'teachers', element: <TeachersPage /> },
               { path: 'students', element: <StudentsPage /> },
               { path: 'students/:id', element: <StudentDetailPage /> },

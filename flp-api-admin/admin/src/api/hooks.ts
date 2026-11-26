@@ -18,6 +18,7 @@ import type {
   AdminOrder,
   AdminSection,
   AdminStudent,
+  AdminCategory,
   Category,
   Dashboard,
   DoubtThread,
@@ -30,6 +31,7 @@ const json = (method: string, body?: unknown): RequestInit =>
 export const keys = {
   dashboard: ['dashboard'] as const,
   categories: ['categories'] as const,
+  adminCategories: ['admin-categories'] as const,
   courses: ['admin-courses'] as const,
   course: (id: string) => ['admin-course', id] as const,
   live: (scope?: 'upcoming' | 'past' | 'all') => ['admin-live', scope ?? 'default'] as const,
@@ -79,6 +81,28 @@ export type CourseInput = Partial<
     | 'status'
   >
 >
+
+// Categories: the topics students browse courses by. Admins manage them here.
+export function useAdminCategories() {
+  return useQuery({ queryKey: keys.adminCategories, queryFn: () => apiFetch<AdminCategory[]>('/v1/admin/categories') })
+}
+
+export type CategoryInput = { name: string; slug?: string; sortOrder?: number }
+
+export function useSaveCategory() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...body }: CategoryInput & { id?: string }) =>
+      id
+        ? apiFetch<AdminCategory>(`/v1/admin/categories/${id}`, json('PATCH', body))
+        : apiFetch<AdminCategory>('/v1/admin/categories', json('POST', body)),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: keys.adminCategories })
+      client.invalidateQueries({ queryKey: keys.categories })
+      client.invalidateQueries({ queryKey: keys.courses })
+    },
+  })
+}
 
 export function useCreateCourse() {
   const client = useQueryClient()
@@ -465,7 +489,7 @@ export function useClassRecordings(classId: string, enabled = true) {
 
 // --- Deleting (admin) ---
 
-export type DeletableKind = 'courses' | 'live-classes' | 'batches' | 'teachers' | 'students'
+export type DeletableKind = 'courses' | 'live-classes' | 'batches' | 'teachers' | 'students' | 'categories'
 
 export function useAdminDelete(kind: DeletableKind) {
   const client = useQueryClient()
