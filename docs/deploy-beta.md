@@ -1,0 +1,259 @@
+# Putting FLP on a beta server
+
+This gets the API, the admin panel and the Android app running on the internet for a small group of testers. It is a **beta** setup: demo OTP login stays on (code `123456`), payments use Razorpay **test** mode, and nothing here is for real students yet. The production launch (Phase 4) changes a few switches at the end of this guide.
+
+What goes where:
+
+| Piece | Where it runs | Address (example) |
+|---|---|---|
+| Database + logins | Supabase project, Mumbai region | (Supabase dashboard) |
+| API | Always-on Node host in India | `https://api-beta.flpworldwide.com` |
+| Admin panel | Static site host | `https://admin-beta.flpworldwide.com` |
+| Videos + recordings | Bunny Stream | (Bunny dashboard) |
+| Live classes | Zoom (paid plan for cloud recording) | (Zoom marketplace) |
+| Android app | Google Play internal testing (or Firebase App Distribution) | Play opt-in link |
+
+The API must stay **always on**: it ends classes on time and copies recordings every minute. Serverless hosts that sleep between requests won't work. Keep it to **one instance** for the beta, so those jobs don't run twice.
+
+---
+
+## 1. Supabase (database and logins)
+
+1. Create a project at supabase.com in **South Asia (Mumbai) `ap-south-1`**. Save the database password.
+2. From the Supabase dashboard, collect:
+   - `SUPABASE_URL`: the project address, `https://<ref>.supabase.co`. This is **not** the `postgresql://…` connection string.
+   - API keys:
+     - The **publishable** key (`sb_publishable_…`), for the admin and the app.
+     - The **secret** key (`sb_secret_…`), for the API only and never in an app.
+   - From **Connect**, a connection string for the API's `DATABASE_URL`. Use the **pooler** string (Transaction, port 6543): the direct `db.<ref>.supabase.co` address only has an IPv6 address, which most hosts can't reach. The direct or Session string works from your laptop for migrations.
+3. Run the migrations from your laptop, pointing at the direct connection:
+
+   ```bash
+   cd flp-api-admin
+   DATABASE_URL='postgresql://postgres:<password>@db.<ref>.supabase.co:5432/postgres' npm run db:migrate -w api
+   ```
+
+4. Optional: load the sample courses and teachers. The demo batch is skipped on a hosted database, so create batches in the admin panel.
+
+   ```bash
+   DATABASE_URL='…:5432/postgres' SUPABASE_URL='https://<ref>.supabase.co' SUPABASE_SERVICE_ROLE_KEY='…' APP_ENV=staging npm run seed:demo -w api
+   ```
+
+## 2. API (always-on Node host in India)
+
+Any host that runs a long-lived Node 22+ process in an Indian region works. Suggested: **DigitalOcean App Platform, Bangalore region** (GitHub deploys, HTTPS and custom domains included). AWS Mumbai (`ap-south-1`) is the closest to Supabase and a good choice for production.
+
+Service settings:
+
+- Source: this GitHub repo, directory `flp-api-admin`
+- Build command: `npm ci && npm run build -w api`
+- Run command: `npm start -w api`
+- HTTP port: whatever the host passes in `PORT` (the API reads it). Health check path: `/health`.
+- Instances: **1**
+
+Environment variables (set them in the host's dashboard; never commit them):
+
+```
+NODE_ENV=production
+APP_ENV=staging                      # staging allows the demo logins; production refuses them
+DATABASE_URL=<Supabase transaction pooler, port 6543>
+SUPABASE_URL=https://<ref>.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=<service_role key>
+CORS_ORIGINS=https://admin-beta.flpworldwide.com
+
+# Beta logins (pick NEW strong passwords: this server is on the internet)
+DEMO_OTP_CODE=123456
+DEMO_AUTH_SECRET=<openssl rand -hex 32>
+DEMO_ADMIN_EMAIL=admin@flpworldwide.com
+DEMO_ADMIN_PASSWORD=<strong password>
+DEMO_TEACHER_PASSWORD=<strong password>
+
+# Razorpay TEST keys
+RAZORPAY_KEY_ID=rzp_test_…
+RAZORPAY_KEY_SECRET=…
+RAZORPAY_WEBHOOK_SECRET=…
+
+# Zoom (step 4)
+ZOOM_ACCOUNT_ID=…
+ZOOM_CLIENT_ID=…
+ZOOM_CLIENT_SECRET=…
+ZOOM_DEFAULT_HOST=<email of the licensed Zoom user>
+ZOOM_WEBHOOK_SECRET=…
+ZOOM_SDK_KEY=…
+ZOOM_SDK_SECRET=…
+
+# Bunny Stream (step 5)
+BUNNY_STREAM_LIBRARY_ID=…
+BUNNY_STREAM_API_KEY=…
+BUNNY_STREAM_TOKEN_KEY=…
+BUNNY_STREAM_CDN_HOST=vz-xxxxxxxx-xxx.b-cdn.net
+```
+
+### On Hostinger (Node.js app)
+
+The ready-made environment for Hostinger is in `flp-api-admin/api/.env.hostinger` on the developer's machine. It is git-ignored and holds the real secrets, so don't upload it as a file. In hPanel → Websites → your Node.js app:
+
+| Setting | Value |
+|---|---|
+| Repository and branch | this GitHub repo, `main` |
+| App (root) directory | `flp-api-admin` |
+| Node.js version | 22 or newer |
+| Install command | `npm ci --include=dev` (the build needs TypeScript, a dev dependency) |
+| Build command | `npm run build -w api` |
+| Start command | `npm start -w api` (or entry file `api/dist/server.js` if Hostinger asks for one) |
+| Environment variables | each line of `.env.hostinger`, without `PORT` |
+
+If the domain shows Hostinger's own "403 Forbidden" page, the Node app isn't serving that domain:
+
+- The files were put in `public_html`.
+- The plan has no Node.js apps.
+- Or the app failed to start; check the app's build and run logs in hPanel.
+
+Shared Node hosting may put an idle app to sleep. That pauses the jobs that end classes and copy recordings, so a Hostinger VPS (pm2 behind nginx) is the dependable choice once real classes run.
+
+Point `api-beta.flpworldwide.com` at the service: add the custom domain in the host, then a CNAME record at your domain registrar. Check it works by opening `https://api-beta.flpworldwide.com/health`.
+
+On start, the log line "Services" shows what is switched on (demo logins, payments, Zoom meetings, webhook, recordings, playback).
+
+## 3. Admin panel on Vercel
+
+The admin panel is a static site. `flp-api-admin/admin/vercel.json` already tells Vercel how to install, build and route it.
+
+1. Vercel → Add New Project → import the GitHub repo. Then in **Settings → General**:
+   - **Root Directory:** `flp-api-admin/admin`
+   - **Include files outside the root directory in the Build Step:** on (the install runs from the parent folder, which holds the lock file)
+   - **Framework preset:** Vite. Leave the build, install and output commands empty; `vercel.json` sets them.
+   - **Node.js version:** 22.x or newer
+2. **Settings → Environment Variables**, for Production and Preview:
+
+   | Name | Value |
+   |---|---|
+   | `VITE_API_URL` | your **deployed** API, e.g. `https://api-beta.flpworldwide.com` (not localhost) |
+   | `VITE_SUPABASE_URL` | `https://<ref>.supabase.co` |
+   | `VITE_SUPABASE_ANON_KEY` | the **publishable** key (`sb_publishable_…`) |
+
+   `VITE_` values are built into the page and anyone can read them in the browser. Never put a secret here.
+3. Redeploy. Pushing to GitHub redeploys too. Environment variables are read when the site **builds**, so after changing one, redeploy.
+4. On the API host, set `CORS_ORIGINS` to the admin's exact address, e.g. `https://flp-admin.vercel.app`. Separate several with commas, e.g. the Vercel address and a custom domain.
+5. Optional: add the domain `admin-beta.flpworldwide.com` under Settings → Domains.
+
+If a setting is missing, the admin shows a page naming it instead of going blank. If the page loads but login says "Could not reach the FLP server", check `VITE_API_URL` and `CORS_ORIGINS`.
+
+**Do not deploy the API on Vercel.** It must stay running to end classes and copy recordings every minute; Vercel functions stop between requests. Use the host in step 2.
+
+Log in with `DEMO_ADMIN_EMAIL` / `DEMO_ADMIN_PASSWORD`. Add teachers with their real email addresses; each one logs in with their email and `DEMO_TEACHER_PASSWORD`.
+
+### Where every key goes
+
+| Setting | API server (secret) | Vercel admin (public) | App `.env.beta` (public) |
+|---|---|---|---|
+| API address | — | `VITE_API_URL` | `API_URL` |
+| Supabase address | `SUPABASE_URL` | `VITE_SUPABASE_URL` | `SUPABASE_URL` |
+| Supabase publishable key (`sb_publishable_…`) | — | `VITE_SUPABASE_ANON_KEY` | `SUPABASE_ANON_KEY` |
+| Supabase secret key (`sb_secret_…`) | `SUPABASE_SERVICE_ROLE_KEY` | never | never |
+| Database (Supabase pooler string) | `DATABASE_URL` | never | never |
+| Demo logins and `DEMO_AUTH_SECRET` | `DEMO_*` | never | never |
+| Razorpay keys and webhook secret | `RAZORPAY_*` | never | never |
+| Zoom keys and webhook secret | `ZOOM_*` | never | never |
+| Bunny keys | `BUNNY_*` | never | never |
+| Admin address (for CORS) | `CORS_ORIGINS` | — | — |
+
+## 4. Zoom
+
+1. Use a Zoom account on a **paid plan** (Pro or above): cloud recording needs it. Each licensed user can host one meeting at a time.
+2. At marketplace.zoom.us → Develop → Build App → **Server-to-Server OAuth**:
+   - Copy the Account ID, Client ID and Client Secret into the API's env.
+   - Scopes: create/read/update/delete meetings, read recordings, and read users (the meeting and recording admin scopes). Activate the app.
+3. In the same app, open **Event subscriptions** and add:
+   - Endpoint: `https://api-beta.flpworldwide.com/v1/webhooks/zoom`
+   - Event: **All recordings have completed**
+   - Copy the **Secret Token** into `ZOOM_WEBHOOK_SECRET`, redeploy, then press **Validate** (the API answers Zoom's check).
+4. Optional, for the in-app room later: a **General app** with the Meeting SDK turned on. Its client ID and secret go in `ZOOM_SDK_KEY` / `ZOOM_SDK_SECRET`. Today students join through Zoom's link, which opens the Zoom app.
+5. In the admin panel → Teachers, put each teacher's Zoom user email in **Zoom user**. Teachers without one use `ZOOM_DEFAULT_HOST`.
+
+## 5. Bunny Stream (videos and class recordings)
+
+1. bunny.net → Stream → **Add video library** (choose an Asian region for storage).
+2. Library → API: copy the **Library ID** and **API key** → `BUNNY_STREAM_LIBRARY_ID`, `BUNNY_STREAM_API_KEY`.
+3. Library → Security: turn on **token authentication**, then copy the token key → `BUNNY_STREAM_TOKEN_KEY`. Copy the library's CDN hostname → `BUNNY_STREAM_CDN_HOST`.
+4. Upload a test video, put its video ID on a lesson (admin panel → course → lesson → Bunny video ID), and play it in the app. The signed link format hasn't been tried against a real library yet, so check this first.
+
+After a recorded Zoom class: Zoom takes a few minutes to an hour to process the recording. The API then asks Bunny to copy it, and it appears under the class in the app once Bunny has encoded it.
+
+## 6. Razorpay (test mode)
+
+Dashboard in **Test mode** → Settings → API keys → `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET`.
+
+Add a webhook:
+
+- URL: `https://api-beta.flpworldwide.com/v1/webhooks/razorpay`
+- Events: `payment.captured`, `payment.failed`, `order.paid`
+- Its secret → `RAZORPAY_WEBHOOK_SECRET`
+
+Testers pay with Razorpay's test cards or UPI test IDs; no real money moves.
+
+## 7. Android app (beta)
+
+The app must talk to the HTTPS API: release builds block plain `http`.
+
+1. **Beta settings**: create `flp-mobile-app/.env.beta`:
+
+   ```
+   API_URL=https://api-beta.flpworldwide.com
+   SUPABASE_URL=https://<ref>.supabase.co
+   SUPABASE_ANON_KEY=<anon key>
+   ```
+
+2. **Signing key**: create it once and keep it safe; losing it means you can never update the app.
+
+   ```bash
+   keytool -genkeypair -v -storetype PKCS12 -keystore flp-upload.keystore -alias flp-upload -keyalg RSA -keysize 2048 -validity 10000
+   ```
+
+   Put the file in `flp-mobile-app/android/app/`, and put its passwords in `~/.gradle/gradle.properties`, not in the repo. `android/app/build.gradle` must use it for release builds: today release builds are signed with the debug key, which Play rejects.
+
+3. **Version**: raise `versionCode` in `android/app/build.gradle` for every upload (1, 2, 3, …).
+
+4. **Build**:
+
+   ```bash
+   cd flp-mobile-app/android
+   ENVFILE=.env.beta ./gradlew bundleRelease    # → app/build/outputs/bundle/release/app-release.aab (for Play)
+   ENVFILE=.env.beta ./gradlew assembleRelease  # → app/build/outputs/apk/release/app-release.apk (to send directly)
+   ```
+
+5. **Get it to testers.** Pick one:
+   - **Google Play internal testing** (recommended):
+     1. Create a Play Console developer account (one-time fee; identity checks can take a few days) and the app "FLP Worldwide".
+     2. Go to Testing → Internal testing → Create release, upload the `.aab`, and add testers' Gmail addresses (up to 100).
+     3. Fill in the short app-content forms Play asks for (privacy policy link, data safety).
+     4. Share the opt-in link. Testers install from the Play Store and get updates automatically.
+   - **Firebase App Distribution** (fastest, no Play account): upload the `.apk` and invite testers by email. They install from the link.
+
+Testers need the **Zoom app** installed to join live classes. Release builds block screenshots (privacy), which is expected.
+
+## 8. Beta test checklist
+
+- [ ] Admin logs in; adds a teacher (real email) and a batch for a course; adds 2–3 testers' phone numbers as students (Students → Add student), then adds them to the batch.
+- [ ] Teacher logs in with their email and the teacher password; sees only their batch.
+- [ ] Batch → Classes → **Add classes** with *Create the Zoom meeting automatically* on: the meeting is created.
+- [ ] Students log in to the app with their number and OTP `123456`; the batch appears in the **Batches** tab and on Home.
+- [ ] 10 minutes before start, **Join class** opens Zoom. The teacher uses **Start class** in the admin panel.
+- [ ] Teacher presses **+15 min**: the end time moves for students. At the end time the class closes for everyone.
+- [ ] After the class, the recording shows under the class in the app (allow up to an hour).
+- [ ] Chat:
+  - The teacher's announcement reaches every student.
+  - Student A's message is not visible to student B.
+  - The teacher's reply to A shows only for A.
+- [ ] Buy a paid course with a Razorpay test card; it unlocks, and the order shows in the admin panel.
+- [ ] Lesson videos play from Bunny.
+
+## 9. Before real students (production launch)
+
+- Turn on real SMS OTP in Supabase (Auth → Phone, with an Indian SMS provider such as MSG91 or Twilio). Then **remove** `DEMO_OTP_CODE`, `DEMO_ADMIN_*` and `DEMO_TEACHER_PASSWORD`, and set `APP_ENV=production`; the API refuses to start otherwise. On the beta server, anyone who knows a tester's number can log in as them with `123456`, so keep beta data unimportant.
+- Create the real admin with `npm run seed:admin -w api -- --email … --password …` against the production database. Teachers then need Supabase passwords (invite emails are not built yet).
+- Switch Razorpay to live keys and add the live webhook.
+- **Google Play payments policy**: Play requires Play Billing for digital goods such as courses, with an alternative-billing programme in India. Confirm the current rules before the production release (spec §10).
+- Play production release:
+  - A new **personal** developer account must first run a closed test with at least 12 testers for 14 days.
+  - An **organisation** account (FLP Worldwide, needs a D-U-N-S number) skips that.
