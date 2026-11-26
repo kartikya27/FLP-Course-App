@@ -17,6 +17,7 @@ export function renderPage(
     signIn: async () => {},
     signOut: async () => {},
     retry: async () => {},
+    profileChanged: () => {},
   }
   return render(
     <QueryClientProvider client={client}>

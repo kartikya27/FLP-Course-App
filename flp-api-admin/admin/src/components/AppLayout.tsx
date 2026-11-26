@@ -8,6 +8,7 @@ import {
   MessagesSquare,
   Radio,
   Receipt,
+  Settings,
   Users,
   type LucideIcon,
 } from 'lucide-react'
@@ -91,6 +92,7 @@ export function AppLayout() {
             { to: '/orders', label: 'Orders', icon: Receipt },
           ],
         },
+        { title: 'Account', items: [{ to: '/settings', label: 'Settings', icon: Settings }] },
       ]
     : [
         {
@@ -101,6 +103,7 @@ export function AppLayout() {
             { to: '/live-classes', label: 'My classes', icon: Radio },
           ],
         },
+        { title: 'Account', items: [{ to: '/settings', label: 'Settings', icon: Settings }] },
       ]
 
   return (

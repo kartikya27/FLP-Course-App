@@ -99,3 +99,21 @@ export function createSupabaseAuthUserProvisioner(supabase: SupabaseClient): Pro
     return data.user.id;
   };
 }
+
+// Removes a login (and, through the foreign key, the person's profile and everything that cascades).
+export type DeleteAuthUser = (id: string) => Promise<void>;
+
+export function createLocalAuthUserRemover(db: Db): DeleteAuthUser {
+  return async (id) => {
+    await db.execute(sql`delete from auth.users where id = ${id}`);
+  };
+}
+
+export function createSupabaseAuthUserRemover(supabase: SupabaseClient): DeleteAuthUser {
+  return async (id) => {
+    const { error } = await supabase.auth.admin.deleteUser(id);
+    if (error && error.status !== 404) {
+      throw new AppError(502, 'UPSTREAM_ERROR', 'Could not remove the login. Please try again.');
+    }
+  };
+}

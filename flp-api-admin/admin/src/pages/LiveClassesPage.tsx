@@ -16,6 +16,7 @@ import type { AdminLiveClass } from '@/api/types'
 import { useAuth } from '@/auth/AuthProvider'
 import { ClassActions } from '@/components/ClassActions'
 import { ConfirmButton } from '@/components/ConfirmButton'
+import { DeleteButton } from '@/components/DeleteButton'
 import { Field, NativeSelect } from '@/components/Field'
 import { PageHeader } from '@/components/PageHeader'
 import { EmptyState, ErrorState, LoadingRows } from '@/components/States'
@@ -323,6 +324,16 @@ export function LiveClassesPage() {
                               }
                             />
                           </>
+                        ) : null}
+                        {isAdmin ? (
+                          <DeleteButton
+                            compact
+                            kind="live-classes"
+                            id={c.id}
+                            name={c.title}
+                            what="class"
+                            consequence="Its Zoom meeting, recordings and student access are deleted too."
+                          />
                         ) : null}
                       </div>
                     </TableCell>

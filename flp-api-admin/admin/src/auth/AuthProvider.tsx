@@ -25,6 +25,8 @@ export interface AuthContextValue {
   signIn(email: string, password: string): Promise<void>
   signOut(): Promise<void>
   retry(): Promise<void>
+  // After the person edits their own profile.
+  profileChanged(profile: ProfileDto): void
 }
 
 // Exported for tests that render a page as a given role.
@@ -166,9 +168,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await resolve(Boolean(data.session) || getDemoToken() !== null)
   }, [resolve])
 
+  const profileChanged = useCallback((next: ProfileDto) => setProfile(next), [])
+
   const value = useMemo(
-    () => ({ status, profile, signIn, signOut, retry }),
-    [status, profile, signIn, signOut, retry],
+    () => ({ status, profile, signIn, signOut, retry, profileChanged }),
+    [status, profile, signIn, signOut, retry, profileChanged],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

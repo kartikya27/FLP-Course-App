@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useAddStudent, useStudents } from '@/api/hooks'
+import { DeleteButton } from '@/components/DeleteButton'
 import { Field } from '@/components/Field'
 import { PageHeader } from '@/components/PageHeader'
 import { EmptyState, ErrorState, LoadingRows } from '@/components/States'
@@ -125,6 +126,7 @@ export function StudentsPage() {
                 <TableHead className="text-right">Access</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Joined</TableHead>
+                <TableHead className="w-12" />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -142,6 +144,9 @@ export function StudentsPage() {
                     <StatusBadge value={s.status} />
                   </TableCell>
                   <TableCell className="text-muted-foreground text-sm">{formatIstDate(s.createdAt)}</TableCell>
+                  <TableCell>
+                    <DeleteButton compact kind="students" id={s.id} name={s.fullName || formatPhone(s.phone)} what="student" consequence="Their login, course access, batch places and messages are deleted." />
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

@@ -12,6 +12,7 @@ import { LiveClassesPage } from '@/pages/LiveClassesPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { OrdersPage } from '@/pages/OrdersPage'
 import { StudentDetailPage } from '@/pages/StudentDetailPage'
+import { SettingsPage } from '@/pages/SettingsPage'
 import { StudentsPage } from '@/pages/StudentsPage'
 import { TeachersPage } from '@/pages/TeachersPage'
 import { TeachingPage } from '@/pages/TeachingPage'
@@ -29,6 +30,7 @@ export const appRoutes: RouteObject[] = [
           { path: 'live-classes', element: <LiveClassesPage /> },
           { path: 'batches', element: <BatchesPage /> },
           { path: 'batches/:id', element: <BatchDetailPage /> },
+          { path: 'settings', element: <SettingsPage /> },
           {
             element: <AdminOnly />,
             children: [

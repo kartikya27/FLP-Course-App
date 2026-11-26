@@ -15,7 +15,10 @@ import {
   createCompositeVerifier,
   createDemoAuth,
   createLocalAuthUserProvisioner,
+  createLocalAuthUserRemover,
   createSupabaseAuthUserProvisioner,
+  createSupabaseAuthUserRemover,
+  type DeleteAuthUser,
   type ProvisionAuthUser,
 } from './modules/auth/demo-auth.js';
 
@@ -30,6 +33,18 @@ function authUserProvisioner(env: Env, db: Db): ProvisionAuthUser | undefined {
   if (host === 'localhost' || host === '127.0.0.1') return createLocalAuthUserProvisioner(db);
   if (!env.SUPABASE_SERVICE_ROLE_KEY) return undefined;
   return createSupabaseAuthUserProvisioner(
+    createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    }),
+  );
+}
+
+// Same choice as above, for removing logins.
+function authUserRemover(env: Env, db: Db): DeleteAuthUser | undefined {
+  const host = new URL(env.DATABASE_URL).hostname;
+  if (host === 'localhost' || host === '127.0.0.1') return createLocalAuthUserRemover(db);
+  if (!env.SUPABASE_SERVICE_ROLE_KEY) return undefined;
+  return createSupabaseAuthUserRemover(
     createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
       auth: { persistSession: false, autoRefreshToken: false },
     }),
@@ -91,6 +106,7 @@ const app = await buildApp({
   db,
   demo,
   provisionAuthUser,
+  deleteAuthUser: authUserRemover(env, db),
   payments,
   zoom,
   zoomApi,

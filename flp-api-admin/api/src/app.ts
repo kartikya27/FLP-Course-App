@@ -16,7 +16,8 @@ import { adminLiveRoutes } from './modules/admin/live.admin.routes.js';
 import { adminRoutes } from './modules/admin/admin.routes.js';
 import { adminStudentsRoutes } from './modules/admin/students.admin.routes.js';
 import { authRoutes, type DemoLogin } from './modules/auth/auth.routes.js';
-import type { ProvisionAuthUser } from './modules/auth/demo-auth.js';
+import type { DeleteAuthUser, ProvisionAuthUser } from './modules/auth/demo-auth.js';
+import { adminDeleteRoutes } from './modules/admin/delete.admin.routes.js';
 import { catalogRoutes } from './modules/catalog/catalog.routes.js';
 import { doubtsRoutes } from './modules/doubts/doubts.routes.js';
 import { learningRoutes } from './modules/learning/learning.routes.js';
@@ -46,6 +47,8 @@ export interface BuildAppOptions {
   demo?: DemoLogin;
   // Creates auth users for demo logins and admin-added students; omitted when it can't (503).
   provisionAuthUser?: ProvisionAuthUser;
+  // Removes logins when an admin deletes a student or teacher; omitted when it can't (503).
+  deleteAuthUser?: DeleteAuthUser;
   // Signs video playback URLs; omitted in production until Bunny Stream is configured.
   playback?: PlaybackProvider;
   // Razorpay; omitted until keys are configured (paid orders then answer 503).
@@ -97,6 +100,7 @@ export async function buildApp(opts: BuildAppOptions) {
   await app.register(staffLiveRoutes, { db: opts.db, zoomApi: opts.zoomApi });
   await app.register(adminStudentsRoutes, { db: opts.db, provisionAuthUser: opts.provisionAuthUser });
   await app.register(adminRoutes);
+  await app.register(adminDeleteRoutes, { db: opts.db, zoomApi: opts.zoomApi, deleteAuthUser: opts.deleteAuthUser });
   await app.register(teachersAdminRoutes, { db: opts.db, provisionAuthUser: opts.provisionAuthUser });
   await app.register(staffRoutes, { zoomApi: opts.zoomApi });
   await app.register(recordingsRoutes, { db: opts.db, playback: opts.playback });

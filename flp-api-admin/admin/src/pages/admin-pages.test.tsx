@@ -352,3 +352,20 @@ describe('BatchDetailPage chat', () => {
     )
   })
 })
+
+describe('Deleting', () => {
+  it('deletes a teacher after confirming', async () => {
+    routeApi(apiFetch, {
+      '/v1/admin/teachers': [
+        { id: teacherId, fullName: 'Meera Kapoor', email: 'teacher@flp.com', phone: null, headline: '', bio: '', photoUrl: null, zoomUser: null, status: 'active', hasLogin: true, createdAt: '2026-11-26T05:00:00.000Z', courseCount: 0, batchCount: 0 },
+      ],
+      [`DELETE /v1/admin/teachers/${teacherId}`]: { ok: true },
+    })
+    renderPage(<TeachersPage />)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Meera Kapoor' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete teacher' }))
+
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith(`/v1/admin/teachers/${teacherId}`, { method: 'DELETE' }))
+  })
+})

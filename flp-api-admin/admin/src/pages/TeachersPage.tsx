@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { useSaveTeacher, useTeachers } from '@/api/hooks'
 import type { TeacherRow } from '@/api/types'
+import { DeleteButton } from '@/components/DeleteButton'
 import { Field } from '@/components/Field'
 import { PageHeader } from '@/components/PageHeader'
 import { EmptyState, ErrorState, LoadingRows } from '@/components/States'
@@ -137,6 +138,7 @@ export function TeachersPage() {
                 <TableHead className="text-right">Courses</TableHead>
                 <TableHead className="text-right">Batches</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead className="w-12" />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -157,6 +159,9 @@ export function TeachersPage() {
                   <TableCell className="text-right">{t.batchCount}</TableCell>
                   <TableCell>
                     <StatusBadge value={t.status === 'active' ? 'active' : 'inactive'} />
+                  </TableCell>
+                  <TableCell>
+                    <DeleteButton compact kind="teachers" id={t.id} name={t.fullName} what="teacher" consequence="Their login is removed. Their courses and classes stay, without a teacher." />
                   </TableCell>
                 </TableRow>
               ))}

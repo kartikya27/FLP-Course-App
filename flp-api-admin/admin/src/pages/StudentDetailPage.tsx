@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { useAdminCourses, useAdminLiveClasses, useGrantAccess, useRevokeAccess, useStudent, useUpdateStudent } from '@/api/hooks'
 import type { AdminEnrollment, AdminOrder, AdminStudent } from '@/api/types'
 import { ConfirmButton } from '@/components/ConfirmButton'
+import { DeleteButton } from '@/components/DeleteButton'
 import { Field, NativeSelect } from '@/components/Field'
 import { PageHeader } from '@/components/PageHeader'
 import { ErrorState, LoadingRows } from '@/components/States'
@@ -251,6 +252,7 @@ export function StudentDetailPage() {
           <>
             <StatusBadge value={student.status} />
             <StatusAction student={student} />
+            <DeleteButton kind="students" id={student.id} name={student.fullName || formatPhone(student.phone)} what="student" consequence="Their login, course access, batch places and messages are deleted." goTo="/students" />
           </>
         }
       />

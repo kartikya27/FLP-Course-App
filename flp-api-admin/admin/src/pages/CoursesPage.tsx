@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useAdminCourses, useCategories, useCreateCourse } from '@/api/hooks'
+import { DeleteButton } from '@/components/DeleteButton'
 import { Field, NativeSelect } from '@/components/Field'
 import { TeacherSelect } from '@/components/TeacherSelect'
 import { PageHeader } from '@/components/PageHeader'
@@ -115,6 +116,7 @@ export function CoursesPage() {
                 <TableHead className="text-right">Lessons</TableHead>
                 <TableHead className="text-right">Students</TableHead>
                 <TableHead>Updated</TableHead>
+                <TableHead className="w-12" />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -136,6 +138,9 @@ export function CoursesPage() {
                   <TableCell className="text-right">{c.lessonCount}</TableCell>
                   <TableCell className="text-right">{c.studentCount}</TableCell>
                   <TableCell className="text-muted-foreground text-sm">{formatIstDate(c.updatedAt)}</TableCell>
+                  <TableCell>
+                    <DeleteButton compact kind="courses" id={c.id} name={c.title} what="course" consequence="Its lessons, live classes, student access and Q&A are deleted too." />
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

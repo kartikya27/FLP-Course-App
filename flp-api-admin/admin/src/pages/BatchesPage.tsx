@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useAdminCourses, useSaveBatch, useStaffBatches } from '@/api/hooks'
 import { useAuth } from '@/auth/AuthProvider'
+import { DeleteButton } from '@/components/DeleteButton'
 import { Field, NativeSelect } from '@/components/Field'
 import { PageHeader } from '@/components/PageHeader'
 import { EmptyState, ErrorState, LoadingRows } from '@/components/States'
@@ -144,6 +145,7 @@ export function BatchesPage() {
                 <TableHead>Next class</TableHead>
                 <TableHead>New messages</TableHead>
                 <TableHead>Status</TableHead>
+                {isAdmin ? <TableHead className="w-12" /> : null}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -173,6 +175,11 @@ export function BatchesPage() {
                   <TableCell>
                     <StatusBadge value={b.status} />
                   </TableCell>
+                  {isAdmin ? (
+                    <TableCell>
+                      <DeleteButton compact kind="batches" id={b.id} name={b.name} what="batch" consequence="Its classes (and their Zoom meetings), students list and chat are deleted too." />
+                    </TableCell>
+                  ) : null}
                 </TableRow>
               ))}
             </TableBody>

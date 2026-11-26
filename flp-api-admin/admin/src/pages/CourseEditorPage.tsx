@@ -19,6 +19,7 @@ import {
 import type { AdminCourse, AdminLesson, AdminSection, CourseStatus, LessonType } from '@/api/types'
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { Field, NativeSelect } from '@/components/Field'
+import { DeleteButton } from '@/components/DeleteButton'
 import { PageHeader } from '@/components/PageHeader'
 import { TeacherSelect } from '@/components/TeacherSelect'
 import { ErrorState, LoadingRows } from '@/components/States'
@@ -441,6 +442,7 @@ export function CourseEditorPage() {
         actions={
           <>
             <StatusBadge value={c.status} />
+            <DeleteButton kind="courses" id={c.id} name={c.title} what="course" consequence="Its lessons, live classes, student access and Q&A are deleted too." goTo="/courses" />
             {c.status === 'published' ? (
               <Button variant="outline" onClick={() => setStatus('draft', 'Course unpublished')}>
                 Unpublish

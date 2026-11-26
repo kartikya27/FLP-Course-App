@@ -8,6 +8,7 @@ import { useAuth } from '@/auth/AuthProvider'
 import { ChatPanel } from '@/components/ChatPanel'
 import { ClassActions } from '@/components/ClassActions'
 import { ConfirmButton } from '@/components/ConfirmButton'
+import { DeleteButton } from '@/components/DeleteButton'
 import { Field } from '@/components/Field'
 import { PageHeader } from '@/components/PageHeader'
 import { ErrorState, LoadingRows } from '@/components/States'
@@ -331,7 +332,17 @@ export function BatchDetailPage() {
       <Link to="/batches" className="text-muted-foreground mb-3 inline-flex items-center gap-1 text-sm hover:underline">
         <ArrowLeft className="size-4" /> All batches
       </Link>
-      <PageHeader title={batch.name} actions={<StatusBadge value={batch.status} />}>
+      <PageHeader
+        title={batch.name}
+        actions={
+          <>
+            <StatusBadge value={batch.status} />
+            {status === 'admin' ? (
+              <DeleteButton kind="batches" id={batch.id} name={batch.name} what="batch" consequence="Its classes (and their Zoom meetings), students list and chat are deleted too." goTo="/batches" />
+            ) : null}
+          </>
+        }
+      >
         <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-1 text-[13px]">
           {facts.map(([label, value]) => (
             <div key={label} className="flex gap-1.5">

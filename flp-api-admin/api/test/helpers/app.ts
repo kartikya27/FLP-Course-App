@@ -5,6 +5,7 @@ import {
   createCompositeVerifier,
   createDemoAuth,
   createLocalAuthUserProvisioner,
+  createLocalAuthUserRemover,
 } from '../../src/modules/auth/demo-auth.js';
 import { createTestDb } from '../setup/db.js';
 import { createTestKeys, TEST_ISSUER, type TestKeys } from './tokens.js';
@@ -47,6 +48,7 @@ export async function createTestContext(opts: TestContextOptions = {}): Promise<
     db,
     verifyToken: createCompositeVerifier({ supabase: supabaseVerifier, demo: demo?.auth }),
     provisionAuthUser: createLocalAuthUserProvisioner(db),
+    deleteAuthUser: createLocalAuthUserRemover(db),
     demo,
     ...services,
   });

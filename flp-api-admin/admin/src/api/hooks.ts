@@ -462,3 +462,15 @@ export function useClassRecordings(classId: string, enabled = true) {
     enabled,
   })
 }
+
+// --- Deleting (admin) ---
+
+export type DeletableKind = 'courses' | 'live-classes' | 'batches' | 'teachers' | 'students'
+
+export function useAdminDelete(kind: DeletableKind) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => apiFetch(`/v1/admin/${kind}/${id}`, { method: 'DELETE' }),
+    onSuccess: () => client.invalidateQueries(),
+  })
+}
