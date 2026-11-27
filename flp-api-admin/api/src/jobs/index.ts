@@ -2,13 +2,22 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Db } from '../db/client.js';
 import type { BunnyStream } from '../modules/bunny/bunny-stream.js';
 import type { ZoomApi } from '../modules/zoom/zoom-api.js';
+import type { Notifier } from '../modules/notifications/notifier.js';
+import { remindUpcomingClasses } from './class-reminders.js';
 import { copyRecordings } from './copy-recordings.js';
 import { endOverdueClasses } from './end-classes.js';
 
 const EVERY_MS = 60_000;
 
-// Background work, once a minute: end classes whose time is up, and move recordings into Bunny.
-export function startJobs(deps: { db: Db; zoom?: ZoomApi; bunny?: BunnyStream; log: FastifyBaseLogger }): () => void {
+// Background work, once a minute: end classes whose time is up, remind students of classes about
+// to start, and move recordings into Bunny.
+export function startJobs(deps: {
+  db: Db;
+  zoom?: ZoomApi;
+  bunny?: BunnyStream;
+  notifier?: Notifier;
+  log: FastifyBaseLogger;
+}): () => void {
   let running = false;
   const tick = async () => {
     if (running) return;
@@ -16,6 +25,8 @@ export function startJobs(deps: { db: Db; zoom?: ZoomApi; bunny?: BunnyStream; l
     try {
       const ended = await endOverdueClasses(deps);
       if (ended) deps.log.info({ ended }, 'Ended classes whose time was up');
+      const reminded = await remindUpcomingClasses(deps);
+      if (reminded) deps.log.info({ reminded }, 'Reminded students of classes starting soon');
       await copyRecordings(deps);
     } catch (err) {
       deps.log.error({ err }, 'Background job failed');

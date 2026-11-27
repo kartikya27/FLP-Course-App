@@ -43,6 +43,8 @@ export interface LessonSummary {
   durationSeconds: number | null;
   isFreePreview: boolean;
   isLocked: boolean;
+  // Why it's locked: the course isn't bought, or an earlier lesson isn't finished yet.
+  lockReason: 'buy' | 'finish_previous' | null;
   isCompleted: boolean;
 }
 
@@ -75,12 +77,18 @@ export interface LessonDetail {
   prevLessonId: string | null;
   nextLessonId: string | null;
   positionSeconds: number;
+  // How far the student has really watched; the player won't seek past it until it's finished.
+  watchedSeconds: number;
   isCompleted: boolean;
+  // The next lesson opens only once this one is finished.
+  isNextUnlocked: boolean;
 }
 
 export interface Playback {
   url: string;
   expiresAt: string;
+  // Sent by the player with each request (Bunny's allowed-referrer check).
+  headers?: Record<string, string>;
 }
 
 export interface TeacherSummary {

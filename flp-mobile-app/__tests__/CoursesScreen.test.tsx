@@ -4,7 +4,11 @@ import { CoursesScreen } from '../src/screens/courses/CoursesScreen';
 import { navigationStub, renderWithQuery, routeApi, screenProps } from './helpers/api';
 import { courseCard } from './helpers/data';
 
-jest.mock('../src/lib/api', () => ({ apiFetch: jest.fn() }));
+jest.mock('../src/lib/api', () => ({
+  apiFetch: jest.fn(),
+  authHeaders: jest.fn(async () => new Headers()),
+  onSessionReplaced: jest.fn(() => () => {}),
+}));
 const api = apiFetch as jest.Mock;
 
 const page = (items: ReturnType<typeof courseCard>[]) => ({ items, page: 1, pageSize: 20, total: items.length });

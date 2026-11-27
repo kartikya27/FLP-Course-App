@@ -1,12 +1,24 @@
-import { Maximize, Pause, Play, RotateCcw, RotateCw } from 'lucide-react-native';
+import { AlertCircle, Lock, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import {
+  Modal,
+  Pressable,
+  StatusBar,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native';
 import Video, { type VideoRef } from 'react-native-video';
+import { useScreenSecure } from '../lib/screen-secure';
 import { Gradient } from './Gradient';
 import { colors } from './theme';
 
-const SPEEDS = [1, 1.25, 1.5, 2] as const;
+// 2x is the fastest a student may watch.
+export const SPEEDS = [1, 1.25, 1.5, 2] as const;
 const HIDE_AFTER_MS = 3000;
+const HINT_MS = 2500;
 
 function clock(seconds: number) {
   const s = Math.max(0, Math.floor(seconds));
@@ -18,21 +30,34 @@ function clock(seconds: number) {
 
 const speedLabel = (rate: number) => `${rate}x`;
 
-// The class player: our own controls over react-native-video (play/pause, 10-second jumps,
-// a seek bar, speed and full screen), styled for FLP rather than the platform default.
+// The class player: our own controls over react-native-video (play/pause, 10-second jumps, a
+// seek bar, speed and full screen), styled for FLP rather than the platform default.
+//
+// With `watchedSeconds` set, the student can't skip ahead: seeking stops at the furthest point
+// they have watched, which grows only as the video plays. The platform's own full-screen player
+// is not used, since its controls would allow skipping. While the player is on screen, Android
+// blocks screenshots and screen recording, and nothing is saved for offline viewing.
 export function VideoPlayer({
   uri,
+  headers,
   title,
   startAt = 0,
+  watchedSeconds,
   onProgress,
+  onEnd,
   onError,
 }: {
   uri: string;
+  headers?: Record<string, string>;
   title?: string;
   startAt?: number;
-  onProgress?: (seconds: number) => void;
+  // How far the student has watched; leave unset to allow free seeking (a finished lesson).
+  watchedSeconds?: number;
+  onProgress?: (seconds: number, duration: number) => void;
+  onEnd?: (duration: number) => void;
   onError?: () => void;
 }) {
+  useScreenSecure();
   const player = useRef<VideoRef>(null);
   const [paused, setPaused] = useState(false);
   const [rate, setRate] = useState<(typeof SPEEDS)[number]>(1);
@@ -41,6 +66,20 @@ export function VideoPlayer({
   const [buffering, setBuffering] = useState(true);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [trackWidth, setTrackWidth] = useState(0);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [hint, setHint] = useState<string | null>(null);
+  // The address that failed to play (a new address from the parent clears the error).
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const failed = failedUri === uri;
+  const window = useWindowDimensions();
+
+  const restricted = watchedSeconds !== undefined;
+  // The furthest point reached in this session; never less than what the server has credited.
+  const [furthest, setFurthest] = useState(watchedSeconds ?? 0);
+  const allowedUntil = restricted ? Math.max(furthest, watchedSeconds) : Infinity;
+  // Where to continue after the player is re-created (switching full screen on or off).
+  const resumeAt = useRef(startAt);
 
   // Controls fade away while the video plays, and come back on a tap.
   useEffect(() => {
@@ -49,40 +88,71 @@ export function VideoPlayer({
     return () => clearTimeout(timer);
   }, [paused, controlsVisible, time]);
 
+  useEffect(() => {
+    if (!hint) return;
+    const timer = setTimeout(() => setHint(null), HINT_MS);
+    return () => clearTimeout(timer);
+  }, [hint]);
+
   const seekTo = (seconds: number) => {
-    const target = Math.min(Math.max(0, seconds), duration || seconds);
+    let target = Math.min(Math.max(0, seconds), duration || seconds);
+    if (target > allowedUntil) {
+      target = allowedUntil;
+      setHint("You can't skip ahead. Keep watching to unlock the rest.");
+    }
     player.current?.seek(target);
     setTime(target);
   };
 
-  const progress = duration ? Math.min(1, time / duration) : 0;
+  const toggleFullscreen = () => {
+    resumeAt.current = time;
+    setFullscreen((f) => !f);
+    setControlsVisible(true);
+  };
 
-  return (
-    <View style={styles.box}>
+  const progress = duration ? Math.min(1, time / duration) : 0;
+  const watchedPart = !restricted ? 1 : duration ? Math.min(1, allowedUntil / duration) : 0;
+  const atLimit = restricted && time >= allowedUntil - 1;
+
+  const surface = (
+    <>
       <Video
+        key={attempt}
         ref={player}
-        source={{ uri }}
+        source={{ uri, headers }}
         style={StyleSheet.absoluteFill}
         resizeMode="contain"
         paused={paused}
         rate={rate}
         controls={false}
+        playInBackground={false}
         onLoad={({ duration: d }) => {
           setDuration(d);
           setBuffering(false);
           // Resume where the student left off, unless they were at the very end.
-          if (startAt > 5 && startAt < d - 10) seekTo(startAt);
+          const at = Math.min(resumeAt.current, allowedUntil);
+          if (at > 5 && at < d - 10) {
+            player.current?.seek(at);
+            setTime(at);
+          }
         }}
         onBuffer={({ isBuffering }) => setBuffering(isBuffering)}
-        onProgress={({ currentTime }) => {
+        onProgress={({ currentTime, seekableDuration }) => {
           setTime(currentTime);
-          onProgress?.(currentTime);
+          // Playing (seeks are held back above), so this point has been watched.
+          if (currentTime > furthest) setFurthest(currentTime);
+          onProgress?.(currentTime, duration || seekableDuration);
         }}
         onEnd={() => {
           setPaused(true);
           setControlsVisible(true);
+          setFurthest(duration);
+          onEnd?.(duration);
         }}
-        onError={() => onError?.()}
+        onError={() => {
+          setFailedUri(uri);
+          onError?.();
+        }}
       />
 
       <Pressable
@@ -114,9 +184,16 @@ export function VideoPlayer({
             >
               {paused ? <Play size={30} color="#FFFFFF" fill="#FFFFFF" /> : <Pause size={30} color="#FFFFFF" fill="#FFFFFF" />}
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="Forward 10 seconds" onPress={() => seekTo(time + 10)} style={styles.jump} hitSlop={8}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={atLimit ? 'Forward 10 seconds, locked until you watch further' : 'Forward 10 seconds'}
+              accessibilityState={{ disabled: atLimit }}
+              onPress={() => seekTo(time + 10)}
+              style={[styles.jump, atLimit && styles.jumpLocked]}
+              hitSlop={8}
+            >
               <RotateCw size={22} color="#FFFFFF" />
-              <Text style={styles.jumpText}>10</Text>
+              {atLimit ? <Lock size={10} color="#FFFFFF" style={styles.jumpLock} /> : <Text style={styles.jumpText}>10</Text>}
             </Pressable>
           </View>
 
@@ -130,6 +207,8 @@ export function VideoPlayer({
               style={styles.trackHit}
             >
               <View style={styles.track}>
+                {/* The part the student may move around in. */}
+                <View style={[styles.trackWatched, { width: `${watchedPart * 100}%` }]} />
                 <View style={[styles.trackFill, { width: `${progress * 100}%` }]} />
                 <View style={[styles.thumb, { left: `${progress * 100}%` }]} />
               </View>
@@ -141,7 +220,7 @@ export function VideoPlayer({
               <View style={styles.barRight}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Playback speed ${speedLabel(rate)}`}
+                  accessibilityLabel={`Playback speed ${speedLabel(rate)}. Tap to change.`}
                   onPress={() => setRate(SPEEDS[(SPEEDS.indexOf(rate) + 1) % SPEEDS.length]!)}
                   style={styles.speed}
                   hitSlop={8}
@@ -150,11 +229,11 @@ export function VideoPlayer({
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Full screen"
-                  onPress={() => player.current?.presentFullscreenPlayer?.()}
+                  accessibilityLabel={fullscreen ? 'Exit full screen' : 'Full screen'}
+                  onPress={toggleFullscreen}
                   hitSlop={8}
                 >
-                  <Maximize size={18} color="#FFFFFF" />
+                  {fullscreen ? <Minimize size={18} color="#FFFFFF" /> : <Maximize size={18} color="#FFFFFF" />}
                 </Pressable>
               </View>
             </View>
@@ -162,17 +241,73 @@ export function VideoPlayer({
         </View>
       ) : null}
 
-      {buffering && !paused ? (
+      {hint ? (
+        <View style={styles.hint} pointerEvents="none">
+          <Lock size={14} color="#FFFFFF" />
+          <Text style={styles.hintText}>{hint}</Text>
+        </View>
+      ) : null}
+
+      {failed ? (
+        <View style={styles.failed}>
+          <AlertCircle size={26} color="#FFFFFF" />
+          <Text style={styles.failedText}>This video couldn't be played. Check your connection and try again.</Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              resumeAt.current = time;
+              setFailedUri(null);
+              setAttempt((a) => a + 1);
+            }}
+            style={styles.retry}
+            hitSlop={8}
+          >
+            <Text style={styles.retryText}>Retry</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {buffering && !paused && !failed ? (
         <View style={styles.buffering} pointerEvents="none">
           <Text style={styles.bufferingText}>Loading…</Text>
         </View>
       ) : null}
-    </View>
+    </>
   );
+
+  if (fullscreen) {
+    // Full screen turns the picture sideways to fill a phone held upright.
+    const long = Math.max(window.width, window.height);
+    const short = Math.min(window.width, window.height);
+    const sideways = window.height > window.width;
+    return (
+      <>
+        <View style={styles.box} />
+        <Modal visible animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={toggleFullscreen}>
+          <StatusBar hidden />
+          <View style={styles.fullscreen}>
+            <View
+              style={
+                sideways
+                  ? [styles.sideways, { width: long, height: short, left: (short - long) / 2, top: (long - short) / 2 }]
+                  : StyleSheet.absoluteFill
+              }
+            >
+              {surface}
+            </View>
+          </View>
+        </Modal>
+      </>
+    );
+  }
+
+  return <View style={styles.box}>{surface}</View>;
 }
 
 const styles = StyleSheet.create({
   box: { width: '100%', aspectRatio: 16 / 9, backgroundColor: '#000000', overflow: 'hidden' },
+  fullscreen: { flex: 1, backgroundColor: '#000000' },
+  sideways: { position: 'absolute', transform: [{ rotate: '90deg' }] },
   topScrim: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 24 },
   title: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
   center: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 40 },
@@ -185,11 +320,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   jump: { alignItems: 'center', justifyContent: 'center', width: 44, height: 44 },
+  jumpLocked: { opacity: 0.45 },
   jumpText: { position: 'absolute', color: '#FFFFFF', fontSize: 9, fontWeight: '700', top: 16 },
+  jumpLock: { position: 'absolute', top: 17 },
   bottomScrim: { paddingHorizontal: 14, paddingTop: 18, paddingBottom: 10 },
   trackHit: { paddingVertical: 8 },
-  track: { height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.3)' },
-  trackFill: { height: 4, borderRadius: 2, backgroundColor: colors.brandGreen },
+  track: { height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.18)' },
+  trackWatched: { position: 'absolute', height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.4)' },
+  trackFill: { position: 'absolute', height: 4, borderRadius: 2, backgroundColor: colors.brandGreen },
   thumb: {
     position: 'absolute',
     top: -5,
@@ -204,6 +342,31 @@ const styles = StyleSheet.create({
   barRight: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   speed: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, borderWidth: 1, borderColor: 'rgba(255,255,255,0.6)' },
   speedText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  hint: {
+    position: 'absolute',
+    alignSelf: 'center',
+    top: '38%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: 'rgba(15, 23, 42, 0.88)',
+    maxWidth: '90%',
+  },
+  hintText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
+  failed: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    padding: 24,
+    backgroundColor: 'rgba(0,0,0,0.82)',
+  },
+  failedText: { color: '#FFFFFF', fontSize: 14, textAlign: 'center', lineHeight: 20 },
+  retry: { paddingHorizontal: 18, paddingVertical: 8, borderRadius: 999, backgroundColor: colors.primary },
+  retryText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
   buffering: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   bufferingText: { color: 'rgba(255,255,255,0.8)', fontSize: 13 },
 });

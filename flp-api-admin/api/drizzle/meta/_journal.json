@@ -29,6 +29,20 @@
       "when": 1795607311392,
       "tag": "0003_teachers_batches_chat_recordings",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795773049408,
+      "tag": "0004_lesson_watch_tracking",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795776904537,
+      "tag": "0005_devices_notifications",
+      "breakpoints": true
     }
   ]
 }

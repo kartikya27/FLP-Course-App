@@ -63,8 +63,10 @@ export function OtpScreen({ route, navigation }: Props) {
         return;
       }
       accepted.current = true;
-      // The code is used up now. If the profile can't load, the session store shows a retry
-      // screen instead of sending the student back here for another SMS.
+      // This phone becomes the student's one phone (any other is signed out), then the profile
+      // loads. The code is used up now: if either fails, the session store shows a retry screen
+      // instead of sending the student back here for another SMS.
+      await useSession.getState().claimDevice().catch(() => {});
       await refreshProfile();
     } finally {
       inFlight.current = false;

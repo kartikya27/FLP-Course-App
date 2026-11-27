@@ -32,16 +32,34 @@ describe('live classes', () => {
     await enroll(ctx.db, { userId: student.id, courseId: course.id });
     await createLiveClass(ctx.db, { courseId: course.id, title: 'Tomorrow', startsAt: minutesFromNow(24 * 60) });
     await createLiveClass(ctx.db, { courseId: course.id, title: 'Live now', startsAt: minutesFromNow(-5) });
-    await createLiveClass(ctx.db, { title: 'Standalone', startsAt: minutesFromNow(120), pricePaise: 49900 });
+    const assigned = await createLiveClass(ctx.db, { title: 'Assigned', startsAt: minutesFromNow(120), pricePaise: 49900 });
+    await enroll(ctx.db, { userId: student.id, liveClassId: assigned.id });
     await createLiveClass(ctx.db, { courseId: course.id, title: 'Finished', startsAt: minutesFromNow(-300) });
 
     const res = (await get('/v1/live-classes', student.headers)).json();
 
-    expect(res.map((c: { title: string }) => c.title)).toEqual(['Live now', 'Standalone', 'Tomorrow']);
+    expect(res.map((c: { title: string }) => c.title)).toEqual(['Live now', 'Assigned', 'Tomorrow']);
     expect(res[0]).toMatchObject({ status: 'live', hasAccess: true, canJoin: true, course: { title: 'Host course' } });
-    expect(res[1]).toMatchObject({ hasAccess: false, canJoin: false, pricePaise: 49900, course: null });
+    expect(res[1]).toMatchObject({ hasAccess: true, canJoin: false, course: null });
     expect(res[2]).toMatchObject({ status: 'scheduled', hasAccess: true, canJoin: false });
     expect(res[0]).not.toHaveProperty('zoomPasscode');
+  });
+
+  it('hides classes of courses the student has not bought, and classes not assigned to them', async () => {
+    const student = await createStudent(ctx);
+    const { course: mine } = await createCourse(ctx.db, { title: 'Mine' });
+    const { course: other } = await createCourse(ctx.db, { title: 'Other' });
+    await enroll(ctx.db, { userId: student.id, courseId: mine.id });
+    await enroll(ctx.db, { userId: student.id, courseId: other.id, expiresAt: minutesFromNow(-5) });
+    await createLiveClass(ctx.db, { courseId: mine.id, title: 'Mine class', startsAt: minutesFromNow(60) });
+    const otherClass = await createLiveClass(ctx.db, { courseId: other.id, title: 'Expired course class', startsAt: minutesFromNow(60) });
+    await createLiveClass(ctx.db, { title: 'Someone else’s class', startsAt: minutesFromNow(60), pricePaise: 100 });
+
+    const list = (await get('/v1/live-classes', student.headers)).json();
+    const detail = await get(`/v1/live-classes/${otherClass.id}`, student.headers);
+
+    expect(list.map((c: { title: string }) => c.title)).toEqual(['Mine class']);
+    expect(detail.statusCode).toBe(404);
   });
 
   it('lists past classes the student had access to', async () => {
@@ -56,14 +74,14 @@ describe('live classes', () => {
     expect(res.map((c: { title: string }) => c.title)).toEqual(['Mine, past']);
   });
 
-  it('refuses to join without access', async () => {
+  it('refuses to join a class not meant for the student (it is hidden from them)', async () => {
     const student = await createStudent(ctx);
     const c = await createLiveClass(ctx.db, { startsAt: minutesFromNow(-5), zoomMeetingId: '123' });
 
     const res = await join(c.id, student.headers);
 
-    expect(res.statusCode).toBe(403);
-    expect(res.json()).toMatchObject({ error: { code: 'NO_ACCESS' } });
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toMatchObject({ error: { code: 'LIVE_CLASS_NOT_FOUND' } });
   });
 
   it('opens joining 10 minutes before the start and closes it at the end', async () => {

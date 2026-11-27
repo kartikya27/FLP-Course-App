@@ -15,7 +15,7 @@ jest.mock('../src/lib/supabase', () => ({
     },
   },
 }));
-jest.mock('../src/lib/api', () => ({ apiFetch: jest.fn() }));
+jest.mock('../src/lib/api', () => ({ apiFetch: jest.fn(), onSessionReplaced: jest.fn(() => () => {}) }));
 
 const apiFetchMock = apiFetch as jest.Mock;
 const onAuthStateChange = supabase.auth.onAuthStateChange as jest.Mock;
@@ -109,8 +109,8 @@ describe('startSessionListener', () => {
 
   async function flush() {
     jest.runOnlyPendingTimers();
-    await Promise.resolve();
-    await Promise.resolve();
+    // Loading the profile also registers the phone, which takes a few more async steps.
+    for (let i = 0; i < 20; i++) await Promise.resolve();
   }
 
   it('restores a demo login on start-up', async () => {

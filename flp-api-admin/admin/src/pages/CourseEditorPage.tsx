@@ -34,6 +34,10 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { paiseToRupees, rupeesToPaise } from '@/lib/format'
 import { VideoUpload } from '@/components/VideoUpload'
+import { PdfPicker } from '@/components/PdfPicker'
+import { uploadLessonPdf } from '@/lib/upload-pdf'
+import { keys } from '@/api/hooks'
+import { useQueryClient } from '@tanstack/react-query'
 
 function move<T>(items: T[], index: number, delta: -1 | 1): T[] {
   const next = [...items]
@@ -180,7 +184,28 @@ function LessonForm({
   const [uploading, setUploading] = useState(false)
   const [showVideoId, setShowVideoId] = useState(false)
   const [body, setBody] = useState(lesson?.body ?? '')
+  const [pdf, setPdf] = useState<File | null>(null)
+  const [pdfPercent, setPdfPercent] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const client = useQueryClient()
+
+  // After the lesson is saved, its PDF (if one was chosen) goes up.
+  const afterSave = async (saved: AdminLesson) => {
+    if (type === 'pdf' && pdf) {
+      setPdfPercent(0)
+      try {
+        await uploadLessonPdf(saved.id, pdf, setPdfPercent)
+      } catch (err) {
+        setPdfPercent(null)
+        setError(`Lesson saved, but the PDF did not upload: ${errorMessage(err)}`)
+        client.invalidateQueries({ queryKey: keys.course(courseId) })
+        return
+      }
+      client.invalidateQueries({ queryKey: keys.course(courseId) })
+      toast.success('PDF uploaded')
+    }
+    onDone()
+  }
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -195,7 +220,7 @@ function LessonForm({
       bunnyVideoId: type === 'video' ? videoId.trim() || null : null,
       body: type === 'text' ? body : null,
     }
-    const done = { onSuccess: () => onDone(), onError: (err: unknown) => setError(errorMessage(err)) }
+    const done = { onSuccess: (saved: AdminLesson) => void afterSave(saved), onError: (err: unknown) => setError(errorMessage(err)) }
     if (lesson) update.mutate({ id: lesson.id, lesson: input }, done)
     else add.mutate({ sectionId, lesson: input }, done)
   }
@@ -204,7 +229,13 @@ function LessonForm({
     <form onSubmit={submit} className="space-y-4">
       <DialogHeader>
         <DialogTitle>{lesson ? 'Edit lesson' : 'New lesson'}</DialogTitle>
-        <DialogDescription>Upload the video here; students watch it in the app.</DialogDescription>
+        <DialogDescription>
+          {type === 'pdf'
+            ? 'Upload the PDF here; students read it in the app and cannot download it.'
+            : type === 'text'
+              ? 'Write the lesson here; students read it in the app.'
+              : 'Upload the video here; students watch it in the app.'}
+        </DialogDescription>
       </DialogHeader>
       <Field id="lesson-title" label="Lesson title">
         <Input id="lesson-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={150} />
@@ -242,6 +273,20 @@ function LessonForm({
           )}
         </div>
       ) : null}
+      {type === 'pdf' ? (
+        <div className="space-y-2">
+          <Label>PDF</Label>
+          <PdfPicker
+            hasFile={Boolean(lesson?.hasFile)}
+            file={pdf}
+            percent={pdfPercent}
+            onChange={(file, problem) => {
+              setPdf(file)
+              setError(problem ?? null)
+            }}
+          />
+        </div>
+      ) : null}
       {type === 'text' ? (
         <Field id="lesson-body" label="Lesson text" hint="Leave a blank line between paragraphs">
           <Textarea id="lesson-body" rows={8} value={body} onChange={(e) => setBody(e.target.value)} />
@@ -253,8 +298,8 @@ function LessonForm({
       </div>
       {error ? <p className="text-destructive text-sm">{error}</p> : null}
       <DialogFooter>
-        <Button type="submit" disabled={add.isPending || update.isPending || uploading}>
-          {uploading ? 'Uploading…' : 'Save lesson'}
+        <Button type="submit" disabled={add.isPending || update.isPending || uploading || pdfPercent !== null}>
+          {uploading || pdfPercent !== null ? 'Uploading…' : 'Save lesson'}
         </Button>
       </DialogFooter>
     </form>
@@ -343,6 +388,7 @@ function SectionCard({
               {lesson.type === 'video' && !lesson.bunnyVideoId ? (
                 <span className="text-xs text-amber-600">No video yet</span>
               ) : null}
+              {lesson.type === 'pdf' && !lesson.hasFile ? <span className="text-xs text-amber-600">No PDF yet</span> : null}
               <span className="text-muted-foreground w-14 text-right text-xs">
                 {lesson.durationSeconds ? `${Math.round(lesson.durationSeconds / 60)} min` : ''}
               </span>

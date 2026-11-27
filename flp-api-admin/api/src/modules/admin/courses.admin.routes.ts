@@ -54,6 +54,8 @@ const lessonSchema = z.object({
   durationSeconds: z.number().int().nullable(),
   isFreePreview: z.boolean(),
   bunnyVideoId: z.string().nullable(),
+  // A PDF lesson's file has been uploaded.
+  hasFile: z.boolean(),
   body: z.string().nullable(),
   sortOrder: z.number().int(),
 });
@@ -134,6 +136,7 @@ async function courseDetail(db: Db, courseId: string) {
           durationSeconds: l.durationSeconds,
           isFreePreview: l.isFreePreview,
           bunnyVideoId: l.bunnyVideoId,
+          hasFile: Boolean(l.filePath),
           body: l.body,
           sortOrder: l.sortOrder,
         })),
@@ -379,7 +382,7 @@ export const adminCoursesRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app,
         .returning();
       await touchCourse(db, courseId);
       await audit(request.profile.id, 'lesson.create', 'lesson', lesson!.id, { courseId, title: lesson!.title });
-      return reply.status(201).send(lesson!);
+      return reply.status(201).send({ ...lesson!, hasFile: Boolean(lesson!.filePath) });
     },
   );
 
@@ -406,7 +409,7 @@ export const adminCoursesRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app,
         .returning();
       await touchCourse(db, courseId);
       await audit(request.profile.id, 'lesson.update', 'lesson', lesson!.id, b);
-      return lesson!;
+      return { ...lesson!, hasFile: Boolean(lesson!.filePath) };
     },
   );
 

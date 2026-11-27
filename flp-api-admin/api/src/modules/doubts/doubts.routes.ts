@@ -224,6 +224,15 @@ export const doubtsRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db 
           .where(eq(doubts.id, row.doubt.id));
         return r!;
       });
+      // Whoever asked hears about answers to their doubt.
+      if (row.doubt.authorId !== request.profile.id) {
+        await app.notifier.notify([row.doubt.authorId], {
+          kind: 'doubt_reply',
+          title: isStaff ? 'Your doubt was answered' : 'New reply to your doubt',
+          body: `"${row.doubt.title}": ${request.body.body.length > 100 ? `${request.body.body.slice(0, 97)}…` : request.body.body}`,
+          data: { screen: 'Doubt', doubtId: row.doubt.id, courseId: row.doubt.courseId },
+        });
+      }
       return reply.status(201).send({
         id: created.id,
         body: created.body,

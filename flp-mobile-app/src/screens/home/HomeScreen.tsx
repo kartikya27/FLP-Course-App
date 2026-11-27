@@ -14,6 +14,7 @@ import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-n
 import { useCategories, useCourses, useLiveClasses, useMyBatches, useMyCourses } from '../../api/hooks';
 import type { Batch } from '../../api/types';
 import { FlpLogo, FlpMark } from '../../brand/FlpLogo';
+import { NotificationBell } from '../../ui/NotificationBell';
 import { firstName, formatWhen } from '../../lib/format';
 import type { TabScreenProps } from '../../navigation/types';
 import { useSession } from '../../state/session';
@@ -111,7 +112,10 @@ export function HomeScreen({ navigation }: TabScreenProps<'Home'>) {
     <Screen scroll background={colors.background} refreshing={refreshing} onRefresh={refresh}>
       <View style={styles.brandBar}>
         <FlpLogo height={34} />
-        <Avatar name={profile?.fullName ?? null} size={40} />
+        <View style={styles.brandActions}>
+          <NotificationBell onPress={() => navigation.navigate('Notifications')} />
+          <Avatar name={profile?.fullName ?? null} size={40} />
+        </View>
       </View>
       <View style={styles.header}>
         <Text style={typography.display}>Hi, {firstName(profile?.fullName)}</Text>
@@ -233,6 +237,7 @@ export function HomeScreen({ navigation }: TabScreenProps<'Home'>) {
 }
 
 const styles = StyleSheet.create({
+  brandActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   brandBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 },
   header: { marginBottom: 16 },
   subtitle: { fontSize: 15, color: colors.textSecondary, marginTop: 4 },

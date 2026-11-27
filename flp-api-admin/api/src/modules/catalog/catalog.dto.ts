@@ -34,6 +34,8 @@ export const courseDetailSchema = courseCardSchema.extend({
           durationSeconds: z.number().int().nullable(),
           isFreePreview: z.boolean(),
           isLocked: z.boolean(),
+          // Why a lesson is locked: the course isn't bought, or an earlier lesson isn't finished.
+          lockReason: z.enum(['buy', 'finish_previous']).nullable(),
           isCompleted: z.boolean(),
         }),
       ),

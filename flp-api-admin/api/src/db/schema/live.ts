@@ -28,6 +28,8 @@ export const liveClasses = pgTable(
     // Minutes the teacher added while the class ran; the class ends at start + duration + this.
     extendedMinutes: integer('extended_minutes').notNull().default(0),
     endedAt: timestamp('ended_at', { withTimezone: true }),
+    // When students were reminded that the class starts soon (push and notification page).
+    reminderSentAt: timestamp('reminder_sent_at', { withTimezone: true }),
     status: liveClassStatus('status').notNull().default('scheduled'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

@@ -29,7 +29,7 @@ export function RecordingScreen({ navigation, route }: AppScreenProps<'Recording
         />
       ) : (
         <>
-          <VideoPlayer uri={playback.data.url} title={title} onError={() => playback.refetch()} />
+          <VideoPlayer uri={playback.data.url} headers={playback.data.headers} title={title} onError={() => playback.refetch()} />
           <View style={styles.body}>
             <View style={styles.tag}>
               <PlayCircle size={14} color={colors.brandGreen} />

@@ -5,6 +5,7 @@ import type { Profile, Teacher } from '../db/schema/index.js';
 import { AppError } from '../lib/errors.js';
 import type { TokenVerifier } from '../lib/token-verifier.js';
 import { ensureProfile } from '../modules/profiles/profiles.repo.js';
+import { checkDeviceSession, DEVICE_SESSION_HEADER } from '../modules/sessions/device-sessions.js';
 import { teacherForProfile } from '../modules/teachers/teachers.repo.js';
 
 declare module 'fastify' {
@@ -23,6 +24,8 @@ declare module 'fastify' {
   interface FastifyContextConfig {
     // Lets a blocked user through (GET /v1/me, so the app can show the blocked screen).
     allowBlocked?: boolean;
+    // Lets a student through without a current device session (registering the phone).
+    anyDevice?: boolean;
   }
 }
 
@@ -55,6 +58,11 @@ export const authPlugin = fp<{ db: Db; verifyToken: TokenVerifier }>(
 
       if (profile.status === 'blocked' && !request.routeOptions.config.allowBlocked) {
         throw new AppError(403, 'ACCOUNT_BLOCKED', 'Your account is blocked. Please contact support.');
+      }
+      // A student is signed in on one phone at a time: a request from a replaced phone is refused.
+      if (profile.role === 'student' && !request.routeOptions.config.anyDevice) {
+        const header = request.headers[DEVICE_SESSION_HEADER];
+        await checkDeviceSession(db, profile.id, typeof header === 'string' ? header : undefined);
       }
       request.profile = profile;
     });

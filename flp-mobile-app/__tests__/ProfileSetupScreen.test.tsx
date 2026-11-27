@@ -5,7 +5,11 @@ import { useSession } from '../src/state/session';
 import { makeProfile } from './helpers/profile';
 
 jest.mock('../src/lib/supabase', () => ({ supabase: { auth: {} } }));
-jest.mock('../src/lib/api', () => ({ apiFetch: jest.fn() }));
+jest.mock('../src/lib/api', () => ({
+  apiFetch: jest.fn(),
+  authHeaders: jest.fn(async () => new Headers()),
+  onSessionReplaced: jest.fn(() => () => {}),
+}));
 
 const apiFetchMock = apiFetch as jest.Mock;
 

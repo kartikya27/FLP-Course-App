@@ -39,6 +39,8 @@ export type AppStackParamList = {
   Orders: undefined;
   Help: undefined;
   About: undefined;
+  Notifications: undefined;
+  PdfReader: { lessonId: string; title: string };
 };
 
 export type AppScreenProps<T extends keyof AppStackParamList> = NativeStackScreenProps<AppStackParamList, T>;

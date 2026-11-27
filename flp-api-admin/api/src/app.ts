@@ -40,6 +40,13 @@ import { batchesAdminRoutes } from './modules/batches/batches.admin.routes.js';
 import { batchesStaffRoutes } from './modules/batches/batches.staff.routes.js';
 import { batchesStudentRoutes } from './modules/batches/batches.student.routes.js';
 import { teachersAdminRoutes } from './modules/teachers/teachers.admin.routes.js';
+import { createNotifier, type Notifier } from './modules/notifications/notifier.js';
+import { notificationsRoutes } from './modules/notifications/notifications.routes.js';
+import { adminNotificationsRoutes } from './modules/notifications/notifications.admin.routes.js';
+import type { PushSender } from './modules/notifications/push.js';
+import type { FileStorage } from './modules/files/bunny-storage.js';
+import { adminLessonFilesRoutes } from './modules/files/lesson-files.admin.routes.js';
+import { sessionsRoutes } from './modules/sessions/sessions.routes.js';
 import { authPlugin } from './plugins/auth.js';
 import { healthRoutes } from './routes/health.js';
 
@@ -64,8 +71,20 @@ export interface BuildAppOptions {
   zoomApi?: ZoomApi;
   // Secret token of the Zoom app's webhook (recordings); omitted until configured (webhook then answers 503).
   zoomWebhookSecret?: string;
+  // Private file storage (lesson PDFs); omitted until the Bunny Storage zone is configured.
+  storage?: FileStorage;
+  // Push notifications to phones; omitted until Firebase is configured (notifications are then
+  // only listed in the app).
+  push?: PushSender;
   logger?: FastifyServerOptions['logger'];
   corsOrigins?: string[];
+}
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    // Saves notifications for the app and pushes them to phones.
+    notifier: Notifier;
+  }
 }
 
 export async function buildApp(opts: BuildAppOptions) {
@@ -94,12 +113,17 @@ export async function buildApp(opts: BuildAppOptions) {
     }),
   });
   await app.register(authPlugin, { db: opts.db, verifyToken: opts.verifyToken });
+  app.decorate('notifier', createNotifier({ db: opts.db, push: opts.push, log: app.log }));
 
   await app.register(healthRoutes);
   await app.register(authRoutes, { db: opts.db, demo: opts.demo, provisionAuthUser: opts.provisionAuthUser });
   await app.register(meRoutes, { db: opts.db });
   await app.register(catalogRoutes, { db: opts.db });
-  await app.register(learningRoutes, { db: opts.db, playback: opts.playback });
+  await app.register(learningRoutes, { db: opts.db, playback: opts.playback, storage: opts.storage });
+  await app.register(sessionsRoutes, { db: opts.db });
+  await app.register(notificationsRoutes, { db: opts.db });
+  await app.register(adminNotificationsRoutes, { db: opts.db });
+  await app.register(adminLessonFilesRoutes, { db: opts.db, storage: opts.storage });
   await app.register(ordersRoutes, { db: opts.db, payments: opts.payments });
   await app.register(razorpayWebhookRoutes, { db: opts.db, payments: opts.payments });
   await app.register(liveRoutes, { db: opts.db, zoom: opts.zoom });

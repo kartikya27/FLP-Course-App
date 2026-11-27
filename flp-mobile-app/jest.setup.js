@@ -25,11 +25,21 @@ jest.mock('lucide-react-native', () => {
 jest.mock('react-native-video', () => {
   const React = require('react');
   const { View } = require('react-native');
+  // Tests drive playback through the element's props (onLoad, onProgress, onEnd) and read seeks
+  // from `seeks`.
+  const seeks = [];
   const Video = React.forwardRef((props, ref) => {
-    React.useImperativeHandle(ref, () => ({ seek: jest.fn() }));
-    return React.createElement(View, { accessibilityLabel: 'Video player' });
+    React.useImperativeHandle(ref, () => ({ seek: to => seeks.push(to) }));
+    return React.createElement(View, {
+      accessibilityLabel: 'Video player',
+      onLoad: props.onLoad,
+      onProgress: props.onProgress,
+      onEnd: props.onEnd,
+      onError: props.onError,
+      rate: props.rate,
+    });
   });
-  return { __esModule: true, default: Video };
+  return { __esModule: true, default: Video, seeks };
 });
 
 jest.mock('react-native-razorpay', () => ({ __esModule: true, default: { open: jest.fn() } }));
@@ -52,4 +62,27 @@ jest.mock('react-native-mmkv', () => {
       return stores.get(id);
     },
   };
+});
+
+// Firebase messaging: no native module in tests. Pushes are off (no token, no messages).
+jest.mock('@react-native-firebase/messaging', () => ({
+  getMessaging: jest.fn(() => ({})),
+  getToken: jest.fn(async () => null),
+  hasPermission: jest.fn(async () => 1),
+  requestPermission: jest.fn(async () => 1),
+  onMessage: jest.fn(() => () => {}),
+  onNotificationOpenedApp: jest.fn(() => () => {}),
+  onTokenRefresh: jest.fn(() => () => {}),
+  getInitialNotification: jest.fn(async () => null),
+  setBackgroundMessageHandler: jest.fn(),
+}));
+
+jest.mock('react-native-webview', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  const WebView = React.forwardRef((props, ref) => {
+    React.useImperativeHandle(ref, () => ({ injectJavaScript: jest.fn() }));
+    return React.createElement(View, { accessibilityLabel: 'PDF pages', onMessage: props.onMessage });
+  });
+  return { __esModule: true, WebView, default: WebView };
 });

@@ -4,7 +4,11 @@ import { AboutScreen } from '../src/screens/account/AboutScreen';
 import { HelpScreen } from '../src/screens/account/HelpScreen';
 import { navigationStub, renderWithQuery, screenProps } from './helpers/api';
 
-jest.mock('../src/lib/api', () => ({ apiFetch: jest.fn() }));
+jest.mock('../src/lib/api', () => ({
+  apiFetch: jest.fn(),
+  authHeaders: jest.fn(async () => new Headers()),
+  onSessionReplaced: jest.fn(() => () => {}),
+}));
 jest.mock('../src/lib/supabase', () => ({ supabase: { auth: {} } }));
 
 describe('HelpScreen', () => {

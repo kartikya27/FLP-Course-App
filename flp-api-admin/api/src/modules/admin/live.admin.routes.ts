@@ -4,6 +4,8 @@ import { z } from 'zod';
 import type { Db } from '../../db/client.js';
 import { courses, liveClasses, type LiveClass } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
+import { formatIstDateTime } from '../../lib/ist.js';
+import { liveClassParticipantIds } from '../access/access.repo.js';
 import { findBatch } from '../batches/batches.repo.js';
 import { endsAtSql } from '../live/live-time.js';
 import { staffLiveClassSchema, staffRows, toStaffDto } from '../live/live.staff.dto.js';
@@ -157,6 +159,12 @@ export const adminLiveRoutes: FastifyPluginAsyncZod<{ db: Db; zoomApi?: ZoomApi 
         entityId: created!.id,
         details: { title: created!.title, zoom: meeting ? 'created' : 'manual' },
       });
+      await app.notifier.notify(await liveClassParticipantIds(db, created!), {
+        kind: 'class_scheduled',
+        title: 'New live class scheduled',
+        body: `${created!.title} · ${formatIstDateTime(created!.startsAt)}`,
+        data: { screen: 'LiveClass', liveClassId: created!.id },
+      });
       return reply.status(201).send(toStaffDto(await load(created!.id)));
     },
   );
@@ -234,6 +242,14 @@ export const adminLiveRoutes: FastifyPluginAsyncZod<{ db: Db; zoomApi?: ZoomApi 
         entityType: 'live_class',
         entityId: current.id,
       });
+      if (current.status === 'scheduled' || current.status === 'live') {
+        await app.notifier.notify(await liveClassParticipantIds(db, current), {
+          kind: 'class_cancelled',
+          title: 'Class cancelled',
+          body: `${current.title} on ${formatIstDateTime(current.startsAt)} has been cancelled.`,
+          data: { screen: 'LiveClass', liveClassId: current.id },
+        });
+      }
       return toStaffDto(await load(current.id));
     },
   );

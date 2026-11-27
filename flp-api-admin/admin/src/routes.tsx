@@ -11,6 +11,7 @@ import { DoubtsPage } from '@/pages/DoubtsPage'
 import { DoubtThreadPage } from '@/pages/DoubtThreadPage'
 import { LiveClassesPage } from '@/pages/LiveClassesPage'
 import { LoginPage } from '@/pages/LoginPage'
+import { NotificationsPage } from '@/pages/NotificationsPage'
 import { OrdersPage } from '@/pages/OrdersPage'
 import { StudentDetailPage } from '@/pages/StudentDetailPage'
 import { SettingsPage } from '@/pages/SettingsPage'
@@ -38,6 +39,7 @@ export const appRoutes: RouteObject[] = [
               { path: 'courses', element: <CoursesPage /> },
               { path: 'courses/:id', element: <CourseEditorPage /> },
               { path: 'categories', element: <CategoriesPage /> },
+              { path: 'notifications', element: <NotificationsPage /> },
               { path: 'teachers', element: <TeachersPage /> },
               { path: 'students', element: <StudentsPage /> },
               { path: 'students/:id', element: <StudentDetailPage /> },

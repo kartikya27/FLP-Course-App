@@ -8,6 +8,7 @@ import {
   MessagesSquare,
   PenLine,
   Receipt,
+  Bell,
 } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -164,6 +165,13 @@ export function AccountScreen({ navigation }: TabScreenProps<'Account'>) {
           title="Course Q&A"
           subtitle="Your doubts and answers"
           onPress={() => navigation.navigate('DoubtsHome')}
+        />
+        <Divider />
+        <ListRow
+          icon={Bell}
+          title="Notifications"
+          subtitle="Class reminders and messages"
+          onPress={() => navigation.navigate('Notifications')}
         />
       </Group>
 

@@ -12,7 +12,7 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import { useEffect } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useCourse } from '../../api/hooks';
 import type { LessonSummary } from '../../api/types';
 import { formatDuration, formatWhen } from '../../lib/format';
@@ -81,7 +81,15 @@ export function CoursePlayerScreen({ navigation, route }: AppScreenProps<'Course
   const done = c.progress?.completedLessons ?? lessons.filter(l => l.isCompleted).length;
   const total = c.progress?.totalLessons ?? lessons.length;
   const ratio = total ? done / total : 0;
-  const openLesson = (id: string) => navigation.navigate('Lesson', { lessonId: id });
+  const openLesson = (id: string) => {
+    const lesson = lessons.find(l => l.id === id);
+    if (lesson?.isLocked) {
+      // Lessons open in order: the first unfinished one has to be finished first.
+      Alert.alert('Lesson locked', next ? `Finish "${next.title}" to unlock this lesson.` : 'Finish the earlier lessons first.');
+      return;
+    }
+    navigation.navigate('Lesson', { lessonId: id });
+  };
   const upcomingLive = c.liveClasses.filter(lc => lc.status === 'scheduled' || lc.status === 'live');
 
   return (
@@ -207,19 +215,23 @@ export function CoursePlayerScreen({ navigation, route }: AppScreenProps<'Course
                 <Pressable
                   key={lesson.id}
                   accessibilityRole="button"
-                  accessibilityLabel={`${lesson.title}${lesson.isCompleted ? ', completed' : ''}`}
+                  accessibilityLabel={`${lesson.title}${lesson.isCompleted ? ', completed' : lesson.isLocked ? ', locked' : ''}`}
                   onPress={() => openLesson(lesson.id)}
                   style={({ pressed }) => [styles.lesson, current && styles.current, pressed && styles.pressed]}
                 >
                   {lesson.isCompleted ? (
                     <CheckCircle2 size={20} color={colors.success} />
+                  ) : lesson.isLocked ? (
+                    <Lock size={19} color={colors.muted} />
                   ) : lesson.type === 'video' ? (
                     <PlayCircle size={20} color={colors.primary} />
                   ) : (
                     <FileText size={19} color={colors.primary} />
                   )}
                   <View style={styles.lessonBody}>
-                    <Text style={[styles.lessonTitle, lesson.isCompleted && styles.lessonDone]}>{lesson.title}</Text>
+                    <Text style={[styles.lessonTitle, lesson.isCompleted && styles.lessonDone, lesson.isLocked && styles.lessonLocked]}>
+                      {lesson.title}
+                    </Text>
                     <Text style={styles.lessonMeta}>
                       {kind(lesson)}
                       {lesson.durationSeconds ? ` · ${formatDuration(lesson.durationSeconds)}` : ''}
@@ -241,6 +253,7 @@ export function CoursePlayerScreen({ navigation, route }: AppScreenProps<'Course
 }
 
 const styles = StyleSheet.create({
+  lessonLocked: { color: colors.muted },
   fill: { flex: 1, backgroundColor: colors.background },
   loading: { flex: 1, padding: 20, backgroundColor: colors.background },
   content: { padding: 20, paddingBottom: 40 },

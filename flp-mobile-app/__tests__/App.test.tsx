@@ -12,7 +12,11 @@ jest.mock('../src/lib/supabase', () => ({
     },
   },
 }));
-jest.mock('../src/lib/api', () => ({ apiFetch: jest.fn() }));
+jest.mock('../src/lib/api', () => ({
+  apiFetch: jest.fn(),
+  authHeaders: jest.fn(async () => new Headers()),
+  onSessionReplaced: jest.fn(() => () => {}),
+}));
 
 test('starts on the loading screen, under the FLP splash', async () => {
   await render(<App />);

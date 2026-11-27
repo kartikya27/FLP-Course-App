@@ -1,4 +1,5 @@
 import {
+  Bell,
   BookOpen,
   CalendarClock,
   GraduationCap,
@@ -77,6 +78,7 @@ export function AppLayout() {
             { to: '/live-classes', label: 'Live classes', icon: Radio },
             { to: '/batches', label: 'Batches', icon: MessagesSquare, badge: unread },
             { to: '/doubts', label: 'Doubts', icon: MessageCircleQuestion },
+            { to: '/notifications', label: 'Notifications', icon: Bell },
           ],
         },
         {

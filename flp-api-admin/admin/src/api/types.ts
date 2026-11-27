@@ -37,6 +37,8 @@ export interface AdminLesson {
   durationSeconds: number | null
   isFreePreview: boolean
   bunnyVideoId: string | null
+  // A PDF lesson's file has been uploaded.
+  hasFile: boolean
   body: string | null
   sortOrder: number
 }

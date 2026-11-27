@@ -22,6 +22,8 @@ import { RecordingScreen } from '../screens/live/RecordingScreen';
 import { CoursePlayerScreen } from '../screens/learning/CoursePlayerScreen';
 import { LessonScreen } from '../screens/learning/LessonScreen';
 import { LiveClassScreen } from '../screens/live/LiveClassScreen';
+import { PdfReaderScreen } from '../screens/learning/PdfReaderScreen';
+import { NotificationsScreen } from '../screens/notifications/NotificationsScreen';
 import { useSession } from '../state/session';
 import { colors } from '../ui/theme';
 import { MainTabs } from './MainTabs';
@@ -56,6 +58,8 @@ function AppNavigator() {
       <AppStack.Screen name="LiveClass" component={LiveClassScreen} options={{ title: 'Live class' }} />
       <AppStack.Screen name="Recording" component={RecordingScreen} options={{ title: 'Class recording' }} />
       <AppStack.Screen name="Batch" component={BatchScreen} options={{ title: 'Batch' }} />
+      <AppStack.Screen name="Notifications" component={NotificationsScreen} options={{ title: 'Notifications' }} />
+      <AppStack.Screen name="PdfReader" component={PdfReaderScreen} options={{ title: '' }} />
       <AppStack.Screen name="DoubtsHome" component={DoubtsHomeScreen} options={{ title: 'Course Q&A' }} />
       <AppStack.Screen name="CourseDoubts" component={CourseDoubtsScreen} options={{ title: 'Course Q&A' }} />
       <AppStack.Screen name="Doubt" component={DoubtScreen} options={{ title: 'Doubt' }} />

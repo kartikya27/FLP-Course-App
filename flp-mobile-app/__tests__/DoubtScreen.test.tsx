@@ -4,7 +4,11 @@ import { DoubtScreen } from '../src/screens/doubts/DoubtScreen';
 import { navigationStub, renderWithQuery, routeApi, screenProps } from './helpers/api';
 import { doubtDetail } from './helpers/data';
 
-jest.mock('../src/lib/api', () => ({ apiFetch: jest.fn() }));
+jest.mock('../src/lib/api', () => ({
+  apiFetch: jest.fn(),
+  authHeaders: jest.fn(async () => new Headers()),
+  onSessionReplaced: jest.fn(() => () => {}),
+}));
 const api = apiFetch as jest.Mock;
 
 describe('DoubtScreen', () => {

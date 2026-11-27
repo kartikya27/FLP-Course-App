@@ -29,16 +29,16 @@ export function courseDetail(overrides: Partial<CourseDetail> = {}): CourseDetai
         id: 's1',
         title: 'Foundations',
         lessons: [
-          { id: 'l1', title: 'Welcome', type: 'video', durationSeconds: 180, isFreePreview: true, isLocked: false, isCompleted: false },
-          { id: 'l2', title: 'Choosing what to sell', type: 'video', durationSeconds: 720, isFreePreview: false, isLocked: true, isCompleted: false },
+          { id: 'l1', title: 'Welcome', type: 'video', durationSeconds: 180, isFreePreview: true, isLocked: false, lockReason: null, isCompleted: false },
+          { id: 'l2', title: 'Choosing what to sell', type: 'video', durationSeconds: 720, isFreePreview: false, isLocked: true, lockReason: 'buy', isCompleted: false },
         ],
       },
       {
         id: 's2',
         title: 'Daily habits',
         lessons: [
-          { id: 'l3', title: 'Pricing basics', type: 'text', durationSeconds: null, isFreePreview: false, isLocked: true, isCompleted: false },
-          { id: 'l4', title: 'Planning your week', type: 'video', durationSeconds: 540, isFreePreview: false, isLocked: true, isCompleted: false },
+          { id: 'l3', title: 'Pricing basics', type: 'text', durationSeconds: null, isFreePreview: false, isLocked: true, lockReason: 'buy', isCompleted: false },
+          { id: 'l4', title: 'Planning your week', type: 'video', durationSeconds: 540, isFreePreview: false, isLocked: true, lockReason: 'buy', isCompleted: false },
         ],
       },
     ],

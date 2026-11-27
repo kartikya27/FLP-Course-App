@@ -1,6 +1,7 @@
 import { env } from '../config/env';
 import { ApiError } from './api-error';
 import { getAccessToken } from './auth-token';
+import { currentDeviceSession } from './device-session';
 
 export { ApiError };
 
@@ -16,10 +17,27 @@ export interface ProfileDto {
   status: 'active' | 'blocked';
 }
 
-export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+// Called when the API says this phone was signed out because the account signed in elsewhere.
+let sessionReplaced: ((message: string) => void) | null = null;
+export function onSessionReplaced(handler: (message: string) => void): () => void {
+  sessionReplaced = handler;
+  return () => {
+    if (sessionReplaced === handler) sessionReplaced = null;
+  };
+}
+
+// The headers every API request carries: the login, and which phone this is.
+export async function authHeaders(init?: RequestInit['headers']): Promise<Headers> {
   const token = await getAccessToken();
-  const headers = new Headers(init.headers);
+  const headers = new Headers(init);
   if (token) headers.set('Authorization', `Bearer ${token}`);
+  const session = currentDeviceSession();
+  if (session) headers.set('X-Device-Session', session);
+  return headers;
+}
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = await authHeaders(init.headers);
   if (typeof init.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
@@ -42,6 +60,9 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     const body = (await res.json().catch(() => null)) as {
       error?: { code?: string; message?: string };
     } | null;
+    if (res.status === 401 && body?.error?.code === 'SESSION_REPLACED') {
+      sessionReplaced?.(body.error.message ?? 'You were signed in on another phone.');
+    }
     throw new ApiError(
       res.status,
       body?.error?.code ?? 'HTTP_ERROR',

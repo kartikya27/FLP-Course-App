@@ -6,6 +6,7 @@ import { liveClasses } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
 import { activeCourseEnrollment, enrolledCourseIds } from '../access/access.repo.js';
 import { courseCardSchema, courseDetailSchema } from './catalog.dto.js';
+import { openLessonIds } from '../learning/watch.js';
 import {
   completedLessonIds,
   findPublishedCourse,
@@ -92,18 +93,26 @@ export const catalogRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db
       const completed = enrollment
         ? await completedLessonIds(db, request.profile.id, allLessons.map((l) => l.id))
         : new Set<string>();
+      // Bought lessons open in order: each needs the earlier ones finished.
+      const open =
+        request.profile.role === 'admin' ? new Set(allLessons.map((l) => l.id)) : openLessonIds(allLessons, completed);
+      const lockReason = (l: { id: string; isFreePreview: boolean }) =>
+        !unlocked && !l.isFreePreview ? ('buy' as const) : open.has(l.id) || !unlocked ? null : ('finish_previous' as const);
 
-      const upcoming = await db
-        .select()
-        .from(liveClasses)
-        .where(
-          and(
-            eq(liveClasses.courseId, course.id),
-            inArray(liveClasses.status, ['scheduled', 'live']),
-            sql`${liveClasses.startsAt} + make_interval(mins => ${liveClasses.durationMinutes} + 30) > now()`,
-          ),
-        )
-        .orderBy(asc(liveClasses.startsAt));
+      // A course's live classes are for its students only.
+      const upcoming = !unlocked
+        ? []
+        : await db
+            .select()
+            .from(liveClasses)
+            .where(
+              and(
+                eq(liveClasses.courseId, course.id),
+                inArray(liveClasses.status, ['scheduled', 'live']),
+                sql`${liveClasses.startsAt} + make_interval(mins => ${liveClasses.durationMinutes} + 30) > now()`,
+              ),
+            )
+            .orderBy(asc(liveClasses.startsAt));
 
       return {
         ...toCourseCard(row, Boolean(enrollment)),
@@ -121,7 +130,8 @@ export const catalogRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db
             type: l.type,
             durationSeconds: l.durationSeconds,
             isFreePreview: l.isFreePreview,
-            isLocked: !unlocked && !l.isFreePreview,
+            isLocked: lockReason(l) !== null,
+            lockReason: lockReason(l),
             isCompleted: completed.has(l.id),
           })),
         })),

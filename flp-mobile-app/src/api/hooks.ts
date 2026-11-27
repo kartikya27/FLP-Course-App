@@ -44,6 +44,8 @@ export const queryKeys = {
   batch: (id: string) => ['batch', id] as const,
   batchMessages: (id: string) => ['batch-messages', id] as const,
   recording: (id: string) => ['recording', id] as const,
+  notifications: ['notifications'] as const,
+  unreadNotifications: ['notifications', 'unread'] as const,
 };
 
 const post = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body) });
@@ -93,8 +95,9 @@ export function usePlayback(id: string, enabled: boolean) {
 export function useSaveProgress(lessonId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (body: { positionSeconds: number; completed?: boolean }) =>
-      apiFetch<{ positionSeconds: number; isCompleted: boolean }>(`/v1/lessons/${lessonId}/progress`, {
+    // A video completes only by being watched; `completed` is for reading lessons.
+    mutationFn: (body: { positionSeconds: number; durationSeconds?: number; completed?: boolean }) =>
+      apiFetch<{ positionSeconds: number; watchedSeconds: number; isCompleted: boolean }>(`/v1/lessons/${lessonId}/progress`, {
         method: 'PUT',
         body: JSON.stringify(body),
       }),
@@ -245,5 +248,52 @@ export function useRecordingPlayback(id: string) {
     queryKey: queryKeys.recording(id),
     queryFn: () => apiFetch<Playback>(`/v1/recordings/${id}/playback`),
     staleTime: 60 * 60 * 1000,
+  });
+}
+
+export interface AppNotification {
+  id: string;
+  kind: string;
+  title: string;
+  body: string;
+  // Where tapping it goes, e.g. { screen: 'Batch', batchId }.
+  data: Record<string, string>;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export function useNotifications() {
+  return useQuery({
+    queryKey: queryKeys.notifications,
+    queryFn: () => apiFetch<AppNotification[]>('/v1/notifications'),
+  });
+}
+
+// The bell's badge. Checked every half minute, which also notices quickly when this phone was
+// signed out because the student signed in on another one.
+export function useUnreadNotifications() {
+  const ready = useSession(s => s.status === 'ready');
+  return useQuery({
+    queryKey: queryKeys.unreadNotifications,
+    queryFn: () => apiFetch<{ count: number }>('/v1/notifications/unread-count'),
+    enabled: ready,
+    refetchInterval: 30_000,
+  });
+}
+
+// Marks the given notifications read, or all of them.
+export function useMarkNotificationsRead() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (ids?: string[]) => apiFetch<void>('/v1/notifications/read', post(ids ? { ids } : {})),
+    onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.notifications }),
+  });
+}
+
+// Sends this phone's push address to the API (after the student allows notifications).
+export function savePushToken(pushToken: string | null) {
+  return apiFetch<void>('/v1/me/device-session/push-token', {
+    method: 'PUT',
+    body: JSON.stringify({ pushToken }),
   });
 }

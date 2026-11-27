@@ -16,9 +16,9 @@ import {
 
 const worldwide = require('./worldwide.png');
 
-// Timeline (ms). The intro always plays in full; the splash then waits for the session.
-export const SPLASH_INTRO_MS = 2500;
-export const SPLASH_REDUCED_MS = 500;
+// Timeline (ms). The intro plays in full (about 2.3 s), the finished logo then stays on screen for
+// SPLASH_HOLD_MS, and the splash waits for the session before fading out.
+export const SPLASH_HOLD_MS = 2000;
 export const SPLASH_EXIT_MS = 350;
 
 const native = { useNativeDriver: true };
@@ -52,7 +52,7 @@ export function AnimatedSplash({ ready, onFinish }: { ready: boolean; onFinish: 
       if (cancelled) return;
       if (reduceMotion) {
         [...quads, ...squares, ...letters, shift, word].forEach(v => v.setValue(1));
-        timer = setTimeout(() => setIntroDone(true), SPLASH_REDUCED_MS);
+        timer = setTimeout(() => setIntroDone(true), SPLASH_HOLD_MS);
         return;
       }
       intro = Animated.sequence([
@@ -76,8 +76,10 @@ export function AnimatedSplash({ ready, onFinish }: { ready: boolean; onFinish: 
         ]),
         Animated.timing(word, { toValue: 1, duration: 360, easing: out, ...native }),
       ]);
-      intro.start();
-      timer = setTimeout(() => setIntroDone(true), SPLASH_INTRO_MS);
+      // Once the logo is fully revealed, hold it before moving on.
+      intro.start(({ finished: done }) => {
+        if (done && !cancelled) timer = setTimeout(() => setIntroDone(true), SPLASH_HOLD_MS);
+      });
     };
 
     AccessibilityInfo.isReduceMotionEnabled().then(start, () => start(false));

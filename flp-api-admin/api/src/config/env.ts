@@ -45,10 +45,29 @@ const envSchema = z
     // Bunny CDN host of that library (e.g. vz-xxxx.b-cdn.net) and its token authentication key.
     BUNNY_STREAM_CDN_HOST: optional(z.string()),
     BUNNY_STREAM_TOKEN_KEY: optional(z.string()),
+    // Set when the Stream library blocks direct access unless the Referer is on its allowed list.
+    BUNNY_STREAM_REFERER: optional(z.url()),
+    // Bunny Storage zone that keeps lesson PDFs private: its name, its password (FTP & API access),
+    // and its main region code when not Falkenstein (e.g. sg, ny, uk).
+    BUNNY_STORAGE_ZONE: optional(z.string()),
+    BUNNY_STORAGE_ACCESS_KEY: optional(z.string()),
+    BUNNY_STORAGE_REGION: optional(z.string()),
+    // Firebase service account for push notifications (from its JSON key: project_id,
+    // client_email, private_key — the key with its \n line breaks kept as written).
+    FIREBASE_PROJECT_ID: optional(z.string()),
+    FIREBASE_CLIENT_EMAIL: optional(z.string()),
+    FIREBASE_PRIVATE_KEY: optional(z.string()),
     // Played for every video lesson outside production until Bunny Stream is configured.
     SAMPLE_VIDEO_URL: z.url().default('https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8'),
   })
   .superRefine((env, ctx) => {
+    if (Boolean(env.BUNNY_STORAGE_ZONE) !== Boolean(env.BUNNY_STORAGE_ACCESS_KEY)) {
+      ctx.addIssue({ code: 'custom', path: ['BUNNY_STORAGE_ACCESS_KEY'], message: 'Set both BUNNY_STORAGE_ZONE and BUNNY_STORAGE_ACCESS_KEY' });
+    }
+    const firebase = [env.FIREBASE_PROJECT_ID, env.FIREBASE_CLIENT_EMAIL, env.FIREBASE_PRIVATE_KEY].filter(Boolean).length;
+    if (firebase > 0 && firebase < 3) {
+      ctx.addIssue({ code: 'custom', path: ['FIREBASE_PRIVATE_KEY'], message: 'Set all of FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY' });
+    }
     if (env.DEMO_OTP_CODE && env.APP_ENV === 'production') {
       ctx.addIssue({
         code: 'custom',

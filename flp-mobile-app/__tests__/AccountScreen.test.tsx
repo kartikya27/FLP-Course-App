@@ -8,7 +8,11 @@ import { navigationStub, renderWithQuery, routeApi, screenProps } from './helper
 import { batch, myCourse } from './helpers/data';
 import { makeProfile } from './helpers/profile';
 
-jest.mock('../src/lib/api', () => ({ apiFetch: jest.fn() }));
+jest.mock('../src/lib/api', () => ({
+  apiFetch: jest.fn(),
+  authHeaders: jest.fn(async () => new Headers()),
+  onSessionReplaced: jest.fn(() => () => {}),
+}));
 const api = apiFetch as jest.Mock;
 
 describe('AccountScreen', () => {

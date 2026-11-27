@@ -1,8 +1,10 @@
-import { AppState } from 'react-native';
 import { create } from 'zustand';
-import { apiFetch, type ProfileDto } from '../lib/api';
+import { AppState, Platform } from 'react-native';
+import { apiFetch, onSessionReplaced, type ProfileDto } from '../lib/api';
 import { ApiError } from '../lib/api-error';
 import { clearDemoToken, hasDemoToken, setDemoToken } from '../lib/auth-token';
+import { clearDeviceSession, deviceId, hasDeviceSessionFor, saveDeviceSession } from '../lib/device-session';
+import { currentPushToken } from '../lib/push';
 import { supabase } from '../lib/supabase';
 
 // unavailable: signed in, but the FLP API could not be reached. The session is kept.
@@ -24,6 +26,12 @@ interface SessionState {
   profile: ProfileDto | null;
   // The API offers demo OTP login (spec FR-A8): no SMS, a fixed code.
   demoOtp: boolean;
+  // Why the student was signed out, shown on the login screen (e.g. signed in on another phone).
+  signOutReason: string | null;
+  // Makes this phone the account's current one (a student's other phones are signed out).
+  claimDevice(): Promise<void>;
+  // Signs out locally because the account was signed in on another phone.
+  sessionReplaced(message: string): Promise<void>;
   loadAuthOptions(): Promise<void>;
   // Throws ApiError (e.g. INVALID_OTP) so the OTP screen can show the API's message.
   demoLogin(phone: string, code: string): Promise<void>;
@@ -39,10 +47,34 @@ function statusFor(profile: ProfileDto): SessionStatus {
   return 'ready';
 }
 
-export const useSession = create<SessionState>()(set => ({
+async function clearLocalLogin() {
+  clearDemoToken();
+  clearDeviceSession();
+  await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+}
+
+export const useSession = create<SessionState>()((set, get) => ({
   status: 'loading',
   profile: null,
   demoOtp: false,
+  signOutReason: null,
+  claimDevice: async () => {
+    const result = await apiFetch<{ sessionId: string; userId: string }>('/v1/me/device-session', {
+      method: 'POST',
+      body: JSON.stringify({
+        deviceId: deviceId(),
+        platform: Platform.OS === 'ios' ? 'ios' : 'android',
+        deviceName: `${Platform.OS === 'ios' ? 'iPhone' : 'Android'} ${String(Platform.Version)}`,
+        ...(await currentPushToken().then(token => (token ? { pushToken: token } : {}))),
+      }),
+    });
+    saveDeviceSession(result.userId, result.sessionId);
+  },
+  sessionReplaced: async message => {
+    if (get().status === 'signedOut') return;
+    await clearLocalLogin();
+    set({ profile: null, status: 'signedOut', signOutReason: message });
+  },
   loadAuthOptions: async () => {
     try {
       const options = await apiFetch<{ demoOtp?: boolean }>('/v1/auth/options');
@@ -57,17 +89,29 @@ export const useSession = create<SessionState>()(set => ({
       body: JSON.stringify({ phone, code }),
     });
     setDemoToken(result.accessToken);
-    set({ profile: result.profile, status: statusFor(result.profile) });
+    set({ profile: result.profile, signOutReason: null });
+    // This phone becomes the student's one phone before anything else loads.
+    await get().claimDevice();
+    set({ status: statusFor(result.profile) });
   },
   refreshProfile: async () => {
     try {
       const profile = await apiFetch<ProfileDto>('/v1/me');
-      set({ profile, status: statusFor(profile) });
+      set({ profile });
+      // Signed in before phones were tracked: register this one now.
+      if (!hasDeviceSessionFor(profile.id)) {
+        try {
+          await get().claimDevice();
+        } catch {
+          // Tried again on the next start; the API still answers without it.
+        }
+      }
+      set({ status: statusFor(profile) });
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
-        clearDemoToken();
-        set({ profile: null, status: 'signedOut' });
-        await supabase.auth.signOut().catch(() => {});
+        const replaced = err.code === 'SESSION_REPLACED';
+        await clearLocalLogin();
+        set({ profile: null, status: 'signedOut', signOutReason: replaced ? err.message : null });
         return;
       }
       set({ status: 'unavailable' });
@@ -75,9 +119,14 @@ export const useSession = create<SessionState>()(set => ({
   },
   setProfile: profile => set({ profile, status: statusFor(profile) }),
   signOut: async () => {
-    clearDemoToken();
-    await supabase.auth.signOut().catch(() => {});
-    set({ profile: null, status: 'signedOut' });
+    // This phone stops getting the student's notifications.
+    try {
+      await apiFetch('/v1/me/device-session', { method: 'DELETE' });
+    } catch {
+      // Signing out works offline too.
+    }
+    await clearLocalLogin();
+    set({ profile: null, status: 'signedOut', signOutReason: null });
   },
 }));
 
@@ -86,6 +135,9 @@ export const useSession = create<SessionState>()(set => ({
 // Sign-in is handled by the OTP screen, which loads the profile itself.
 export function startSessionListener(): () => void {
   useSession.getState().loadAuthOptions();
+  const stopReplaced = onSessionReplaced(message => {
+    useSession.getState().sessionReplaced(message).catch(() => {});
+  });
 
   const { data } = supabase.auth.onAuthStateChange((event, session) => {
     if (event !== 'INITIAL_SESSION' && event !== 'SIGNED_OUT') return;
@@ -99,14 +151,16 @@ export function startSessionListener(): () => void {
     }, 0);
   });
 
+  // Coming back to the app: retry a failed load, and check this phone is still the signed-in one.
   const appState = AppState.addEventListener('change', state => {
-    if (state === 'active' && useSession.getState().status === 'unavailable') {
-      useSession.getState().refreshProfile();
-    }
+    if (state !== 'active') return;
+    const status = useSession.getState().status;
+    if (status === 'unavailable' || status === 'ready') useSession.getState().refreshProfile();
   });
 
   return () => {
     data.subscription.unsubscribe();
     appState.remove();
+    stopReplaced();
   };
 }

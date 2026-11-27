@@ -2,6 +2,7 @@ export * from './admin.js';
 export * from './batches.js';
 export * from './catalog.js';
 export * from './commerce.js';
+export * from './devices.js';
 export * from './doubts.js';
 export * from './learning.js';
 export * from './live.js';

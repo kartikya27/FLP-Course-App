@@ -8,6 +8,8 @@ import type { DemoLogin } from './modules/auth/auth.routes.js';
 import { startJobs } from './jobs/index.js';
 import { createBunnyStream } from './modules/bunny/bunny-stream.js';
 import { createBunnyPlayback, createSamplePlayback } from './modules/learning/playback.js';
+import { createBunnyStorage } from './modules/files/bunny-storage.js';
+import { createFcmSender } from './modules/notifications/push.js';
 import { createZoomApi } from './modules/zoom/zoom-api.js';
 import { createZoomSigner } from './modules/live/zoom.js';
 import { createRazorpay } from './modules/orders/razorpay.js';
@@ -97,10 +99,32 @@ const bunny =
 // Signed Bunny playback once configured; until then non-production plays a sample stream.
 const playback =
   env.BUNNY_STREAM_CDN_HOST && env.BUNNY_STREAM_TOKEN_KEY
-    ? createBunnyPlayback({ cdnHost: env.BUNNY_STREAM_CDN_HOST, tokenKey: env.BUNNY_STREAM_TOKEN_KEY })
+    ? createBunnyPlayback({
+        cdnHost: env.BUNNY_STREAM_CDN_HOST,
+        tokenKey: env.BUNNY_STREAM_TOKEN_KEY,
+        referer: env.BUNNY_STREAM_REFERER,
+      })
     : env.APP_ENV === 'production'
       ? undefined
       : createSamplePlayback(env.SAMPLE_VIDEO_URL);
+
+const storage =
+  env.BUNNY_STORAGE_ZONE && env.BUNNY_STORAGE_ACCESS_KEY
+    ? createBunnyStorage({
+        zone: env.BUNNY_STORAGE_ZONE,
+        accessKey: env.BUNNY_STORAGE_ACCESS_KEY,
+        region: env.BUNNY_STORAGE_REGION,
+      })
+    : undefined;
+const push =
+  env.FIREBASE_PROJECT_ID && env.FIREBASE_CLIENT_EMAIL && env.FIREBASE_PRIVATE_KEY
+    ? createFcmSender({
+        projectId: env.FIREBASE_PROJECT_ID,
+        clientEmail: env.FIREBASE_CLIENT_EMAIL,
+        // Hosting panels keep a multi-line key on one line, with "\n" for each line break.
+        privateKey: env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n'),
+      })
+    : undefined;
 
 const app = await buildApp({
   db,
@@ -113,6 +137,8 @@ const app = await buildApp({
   zoomWebhookSecret: env.ZOOM_WEBHOOK_SECRET,
   bunny,
   playback,
+  storage,
+  push,
   verifyToken: createCompositeVerifier({
     demo: demo?.auth,
     supabase: createTokenVerifier({
@@ -123,7 +149,7 @@ const app = await buildApp({
   logger: env.NODE_ENV === 'development' ? { transport: { target: 'pino-pretty' } } : true,
   corsOrigins: env.CORS_ORIGINS.split(',').map((origin) => origin.trim()),
 });
-const stopJobs = startJobs({ db, zoom: zoomApi, bunny, log: app.log });
+const stopJobs = startJobs({ db, zoom: zoomApi, bunny, notifier: app.notifier, log: app.log });
 app.addHook('onClose', async () => {
   stopJobs();
   await db.$client.end();
@@ -153,6 +179,8 @@ app.log.info(
     zoomWebhook: Boolean(env.ZOOM_WEBHOOK_SECRET),
     recordingsToBunny: Boolean(bunny),
     playback: env.BUNNY_STREAM_CDN_HOST ? 'bunny' : playback ? 'sample stream' : 'off',
+    pdfStorage: Boolean(storage),
+    pushNotifications: Boolean(push),
   },
   'Services',
 );

@@ -1,14 +1,17 @@
-import { NavigationContainer } from '@react-navigation/native';
+import { createNavigationContainerRef, NavigationContainer } from '@react-navigation/native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { StatusBar, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AnimatedSplash } from './brand/AnimatedSplash';
 import { RootNavigator } from './navigation/RootNavigator';
+import type { AppStackParamList } from './navigation/types';
 import { startSessionListener, useSession } from './state/session';
+import { PushManager } from './ui/PushManager';
 import { colors } from './ui/theme';
 
 const queryClient = new QueryClient();
+const navigationRef = createNavigationContainerRef<AppStackParamList>();
 
 function App() {
   const sessionKnown = useSession(s => s.status !== 'loading');
@@ -19,10 +22,11 @@ function App() {
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
         <View style={styles.root}>
-          <NavigationContainer>
+          <NavigationContainer ref={navigationRef}>
             <StatusBar barStyle="dark-content" />
             <RootNavigator />
           </NavigationContainer>
+          <PushManager navigation={navigationRef} />
           {splashDone ? null : <AnimatedSplash ready={sessionKnown} onFinish={() => setSplashDone(true)} />}
         </View>
       </QueryClientProvider>

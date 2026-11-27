@@ -80,3 +80,29 @@ export async function hasLiveClassAccess(
     .limit(1);
   return Boolean(row);
 }
+
+// Everyone a live class is for: its batch's members, or the students enrolled in it or its course.
+export async function liveClassParticipantIds(
+  db: Db,
+  liveClass: { id: string; courseId: string | null; batchId?: string | null },
+): Promise<string[]> {
+  if (liveClass.batchId) {
+    const rows = await db
+      .select({ userId: batchMembers.userId })
+      .from(batchMembers)
+      .where(eq(batchMembers.batchId, liveClass.batchId));
+    return rows.map((r) => r.userId);
+  }
+  const rows = await db
+    .selectDistinct({ userId: enrollments.userId })
+    .from(enrollments)
+    .where(
+      and(
+        isActive(),
+        liveClass.courseId
+          ? or(eq(enrollments.liveClassId, liveClass.id), eq(enrollments.courseId, liveClass.courseId))
+          : eq(enrollments.liveClassId, liveClass.id),
+      ),
+    );
+  return rows.map((r) => r.userId);
+}

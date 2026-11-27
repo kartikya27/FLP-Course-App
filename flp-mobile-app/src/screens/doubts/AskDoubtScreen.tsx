@@ -50,7 +50,7 @@ export function AskDoubtScreen({ navigation, route }: AppScreenProps<'AskDoubt'>
   };
 
   return (
-    <KeyboardView style={styles.fill} headerOffset={56}>
+    <KeyboardView style={styles.fill}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.context}>
           <View style={styles.contextIcon}>

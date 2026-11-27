@@ -7,6 +7,7 @@ import {
   batches,
   classRecordings,
   courses,
+  enrollments,
   liveClasses,
   teachers,
   type LiveClass,
@@ -93,15 +94,25 @@ function rows(db: Db) {
 
 const publishedCourse = () => or(isNull(liveClasses.courseId), inArray(courses.status, ['published', 'archived']));
 
-// Batch sessions are listed only for the batch's members.
+// A student sees only the classes meant for them: their batch's sessions, classes of courses they
+// have bought (or were given), and classes assigned to them on their own. Others stay hidden.
 function visibleTo(profile: Profile) {
   if (profile.role === 'admin') return publishedCourse();
   return and(
     publishedCourse(),
-    or(
-      isNull(liveClasses.batchId),
-      sql`exists (select 1 from ${batchMembers} m where m.batch_id = ${liveClasses.batchId} and m.user_id = ${profile.id})`,
-    ),
+    sql`case
+      when ${liveClasses.batchId} is not null then exists (
+        select 1 from ${batchMembers} m where m.batch_id = ${liveClasses.batchId} and m.user_id = ${profile.id}
+      )
+      else exists (
+        select 1 from ${enrollments} e
+        where e.user_id = ${profile.id}
+          and e.status = 'active'
+          and (e.expires_at is null or e.expires_at > now())
+          and (e.live_class_id = ${liveClasses.id}
+            or (${liveClasses.courseId} is not null and e.course_id = ${liveClasses.courseId}))
+      )
+    end`,
   );
 }
 

@@ -18,6 +18,8 @@ const cleanPhoneInput = (text: string) => text.replace(/(?!^\+)[^\d ]/g, '');
 
 export function PhoneScreen({ navigation }: Props) {
   const demoOtp = useSession(state => state.demoOtp);
+  // e.g. "You were signed out because your account was signed in on another phone."
+  const signOutReason = useSession(state => state.signOutReason);
   const [input, setInput] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -56,6 +58,7 @@ export function PhoneScreen({ navigation }: Props) {
       title="Enter your mobile number"
       subtitle={<Text style={styles.subtitle}>We'll send a 6-digit OTP to verify it.</Text>}
     >
+      {signOutReason ? <AuthNote tone="error">{signOutReason}</AuthNote> : null}
       <TextField
         label="Mobile number"
         icon={Smartphone}

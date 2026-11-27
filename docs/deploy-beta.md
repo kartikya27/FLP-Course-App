@@ -195,6 +195,18 @@ Teachers log in with their email and `DEMO_TEACHER_PASSWORD`.
 
 After a recorded Zoom class: Zoom takes a few minutes to an hour to process the recording. The API then asks Bunny to copy it, and it appears under the class in the app once Bunny has encoded it.
 
+### PDF lessons (Bunny Storage)
+
+PDFs are kept in a private Bunny **Storage** zone (a different product from Stream). Students read them in the app through the API; there is no public link and no download.
+
+1. bunny.net → Storage → **Add storage zone** (name e.g. `flp-files`, main region Singapore or nearest). No pull zone is needed.
+2. Zone → **FTP & API access**: copy the zone name and the **Password** → `BUNNY_STORAGE_ZONE`, `BUNNY_STORAGE_ACCESS_KEY`. If the main region isn't Falkenstein, set `BUNNY_STORAGE_REGION` (e.g. `sg`).
+3. Admin panel → course → PDF lesson → **Choose PDF** → Save. The lesson stops showing "No PDF yet".
+
+### Video playback note
+
+If Stream → library → Security has **token authentication off** and blocks direct URL access, the app is refused (403). Either turn token authentication on (recommended; the API already signs every link) and allow direct access, or set `BUNNY_STREAM_REFERER` to a referrer the library allows.
+
 ## 6. Razorpay (test mode)
 
 Dashboard in **Test mode** → Settings → API keys → `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET`.
@@ -206,6 +218,17 @@ Add a webhook:
 - Its secret → `RAZORPAY_WEBHOOK_SECRET`
 
 Testers pay with Razorpay's test cards or UPI test IDs; no real money moves.
+
+## 6b. Push notifications (Firebase)
+
+1. console.firebase.google.com → **Add project** (e.g. "FLP Worldwide"; Analytics optional).
+2. Project → Add app → **Android**, package name `com.flpworldwide.courseapp`. Download **google-services.json** into `flp-mobile-app/android/app/` (it is git-ignored) and rebuild the app. Without it the app works, but can't receive pushes.
+3. Project settings → **Service accounts** → *Generate new private key*. From that JSON, put `project_id`, `client_email` and `private_key` into the API's `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` (on Hostinger paste the key on one line with its `\n` as they are).
+4. Restart the API. Its start-up log shows `pushNotifications: true`.
+
+What students get: class reminders (10 minutes before), new or cancelled classes, teacher announcements and private messages, answers to their doubts, payment confirmations, and anything sent from the admin panel's **Notifications** page. Everything is also listed on the app's notification page, with or without push.
+
+**One phone per student:** signing in on a new phone signs the old one out straight away (by push when available, otherwise on its next action).
 
 ## 7. Android app (beta)
 

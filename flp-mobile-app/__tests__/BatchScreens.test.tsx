@@ -5,7 +5,11 @@ import { BatchesScreen } from '../src/screens/batches/BatchesScreen';
 import { navigationStub, renderWithQuery, routeApi, screenProps } from './helpers/api';
 import { batch, batchMessage } from './helpers/data';
 
-jest.mock('../src/lib/api', () => ({ apiFetch: jest.fn() }));
+jest.mock('../src/lib/api', () => ({
+  apiFetch: jest.fn(),
+  authHeaders: jest.fn(async () => new Headers()),
+  onSessionReplaced: jest.fn(() => () => {}),
+}));
 const api = apiFetch as jest.Mock;
 
 beforeEach(() => {

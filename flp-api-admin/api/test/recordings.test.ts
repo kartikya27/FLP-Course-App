@@ -185,6 +185,14 @@ describe('Bunny signed playback', () => {
     expect(url).toBe(`https://vz-abc.b-cdn.net/video-guid/playlist.m3u8?token=${token}&token_path=%2Fvideo-guid%2F&expires=${expires}`);
     expect(expiresAt.getTime()).toBe(expires * 1000);
   });
+
+  it('tells the player which Referer to send when one is configured', async () => {
+    const plain = createBunnyPlayback({ cdnHost: 'vz-abc.b-cdn.net', tokenKey: 'key-123' });
+    const withReferer = createBunnyPlayback({ cdnHost: 'vz-abc.b-cdn.net', tokenKey: 'key-123', referer: 'https://flpworldwide.com/' });
+
+    expect((await plain('video-guid')).headers).toBeUndefined();
+    expect((await withReferer('video-guid')).headers).toEqual({ Referer: 'https://flpworldwide.com/' });
+  });
 });
 
 // Bunny's token: base64url of the SHA-256 of the hashable string, without padding.

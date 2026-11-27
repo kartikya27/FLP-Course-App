@@ -5,7 +5,7 @@ import type { Db } from '../../db/client.js';
 import { courses, liveClasses, orders, type Profile } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
 import { activeCourseEnrollment, hasLiveClassAccess } from '../access/access.repo.js';
-import { grantOrderItem, markOrderFailed, markOrderPaid } from './orders.service.js';
+import { grantOrderItem, markOrderFailed, markOrderPaid, notifyOrderPaid } from './orders.service.js';
 import type { PaymentsProvider } from './razorpay.js';
 
 interface Item {
@@ -189,7 +189,8 @@ export const ordersRoutes: FastifyPluginAsyncZod<{ db: Db; payments?: PaymentsPr
         .where(and(eq(orders.razorpayOrderId, razorpayOrderId), eq(orders.userId, request.profile.id)));
       if (!row) throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found');
 
-      await markOrderPaid(db, { order: row.order, razorpayPaymentId, raw: { source: 'verify' } });
+      const paid = await markOrderPaid(db, { order: row.order, razorpayPaymentId, raw: { source: 'verify' } });
+      if (paid) await notifyOrderPaid(db, app.notifier, paid);
       return {
         status: 'paid' as const,
         orderId: row.order.id,

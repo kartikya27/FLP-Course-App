@@ -1,16 +1,18 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { courses, enrollments, orders, payments, type Order } from '../../db/schema/index.js';
+import { courses, enrollments, liveClasses, orders, payments, type Order } from '../../db/schema/index.js';
+import type { Notifier } from '../notifications/notifier.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // Grants the item of a paid order. Safe to call any number of times, concurrently, from verify
-// and from the webhook: only the first call that moves the order to "paid" creates the enrollment.
+// and from the webhook: only the first call that moves the order to "paid" creates the enrollment
+// (and gets the paid order back; the others get null).
 export async function markOrderPaid(
   db: Db,
   input: { order: Order; razorpayPaymentId: string; method?: string | null; raw?: unknown },
-): Promise<void> {
-  await db.transaction(async (tx) => {
+): Promise<Order | null> {
+  return db.transaction(async (tx) => {
     await tx
       .insert(payments)
       .values({
@@ -27,9 +29,10 @@ export async function markOrderPaid(
       .set({ status: 'paid', paidAt: sql`now()` })
       .where(and(eq(orders.id, input.order.id), inArray(orders.status, ['created', 'failed'])))
       .returning();
-    if (!paid) return;
+    if (!paid) return null;
 
     await grantOrderItem(tx as unknown as Db, paid, 'purchase');
+    return paid;
   });
 }
 
@@ -60,4 +63,25 @@ export async function grantOrderItem(db: Db, order: Order, source: 'purchase' | 
 
 export async function markOrderFailed(db: Db, orderId: string): Promise<void> {
   await db.update(orders).set({ status: 'failed' }).where(and(eq(orders.id, orderId), eq(orders.status, 'created')));
+}
+
+// "Payment received" for the buyer, once per order.
+export async function notifyOrderPaid(db: Db, notifier: Notifier, order: Order): Promise<void> {
+  const [course] = order.courseId
+    ? await db.select({ title: courses.title, slug: courses.slug }).from(courses).where(eq(courses.id, order.courseId))
+    : [];
+  const [liveClass] = order.liveClassId
+    ? await db.select({ title: liveClasses.title }).from(liveClasses).where(eq(liveClasses.id, order.liveClassId))
+    : [];
+  const item = course?.title ?? liveClass?.title ?? 'your purchase';
+  await notifier.notify([order.userId], {
+    kind: 'payment',
+    title: 'Payment received',
+    body: `₹${(order.amountPaise / 100).toLocaleString('en-IN')} paid for ${item}. You have access now.`,
+    data: course
+      ? { screen: 'CoursePlayer', slug: course.slug }
+      : order.liveClassId
+        ? { screen: 'LiveClass', liveClassId: order.liveClassId }
+        : { screen: 'Orders' },
+  });
 }

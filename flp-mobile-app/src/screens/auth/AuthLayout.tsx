@@ -1,9 +1,10 @@
 import { ArrowLeft, MessageCircleQuestion, PlayCircle, Radio, type LucideIcon } from 'lucide-react-native';
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FlpLogo, FlpMark } from '../../brand/FlpLogo';
 import { Gradient } from '../../ui/Gradient';
+import { KeyboardView } from '../../ui/KeyboardView';
 import { colors, radius } from '../../ui/theme';
 
 const HIGHLIGHTS: Array<{ icon: LucideIcon; label: string }> = [
@@ -35,7 +36,7 @@ export function AuthLayout({
   const insets = useSafeAreaInsets();
 
   return (
-    <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardView>
       <StatusBar barStyle="light-content" />
       <ScrollView
         style={styles.fill}
@@ -89,7 +90,7 @@ export function AuthLayout({
           {children}
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardView>
   );
 }
 

@@ -5,7 +5,7 @@ import type { Db } from '../../db/client.js';
 import { batches, classRecordings, liveClasses, type LiveClass, type Profile } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
 import { hasLiveClassAccess } from '../access/access.repo.js';
-import type { PlaybackProvider } from '../learning/playback.js';
+import { playbackSchema, type PlaybackProvider } from '../learning/playback.js';
 import { teacherForProfile } from '../teachers/teachers.repo.js';
 
 // Students with access to a class watch its recordings from FLP's own storage.
@@ -27,7 +27,7 @@ export const recordingsRoutes: FastifyPluginAsyncZod<{ db: Db; playback?: Playba
       onRequest: app.authenticate,
       schema: {
         params: z.object({ id: z.uuid() }),
-        response: { 200: z.object({ url: z.string(), expiresAt: z.date() }) },
+        response: { 200: playbackSchema },
       },
     },
     async (request) => {

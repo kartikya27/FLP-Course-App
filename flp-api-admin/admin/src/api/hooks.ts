@@ -30,6 +30,7 @@ const json = (method: string, body?: unknown): RequestInit =>
 
 export const keys = {
   dashboard: ['dashboard'] as const,
+  sentNotifications: ['sent-notifications'] as const,
   categories: ['categories'] as const,
   adminCategories: ['admin-categories'] as const,
   courses: ['admin-courses'] as const,
@@ -113,7 +114,7 @@ export function useCreateCourse() {
 }
 
 // Every curriculum and course edit refreshes the editor and the course list.
-function useCourseMutation<V>(courseId: string, request: (vars: V) => Promise<unknown>) {
+function useCourseMutation<V, R = unknown>(courseId: string, request: (vars: V) => Promise<R>) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: request,
@@ -511,5 +512,37 @@ export function useAdminDelete(kind: DeletableKind) {
   return useMutation({
     mutationFn: (id: string) => apiFetch(`/v1/admin/${kind}/${id}`, { method: 'DELETE' }),
     onSuccess: () => client.invalidateQueries(),
+  })
+}
+
+export type NotificationAudience =
+  | { audience: 'all' }
+  | { audience: 'course'; courseId: string }
+  | { audience: 'batch'; batchId: string }
+  | { audience: 'student'; userId: string }
+
+export interface SentNotification {
+  id: string
+  title: string
+  body: string
+  audience: string
+  recipients: number
+  sentAt: string
+}
+
+export function useSentNotifications() {
+  return useQuery({
+    queryKey: keys.sentNotifications,
+    queryFn: () => apiFetch<SentNotification[]>('/v1/admin/notifications'),
+  })
+}
+
+// Sends a notification to students' notification page and phones.
+export function useSendNotification() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: NotificationAudience & { title: string; body: string }) =>
+      apiFetch<{ recipients: number }>('/v1/admin/notifications', json('POST', body)),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.sentNotifications }),
   })
 }

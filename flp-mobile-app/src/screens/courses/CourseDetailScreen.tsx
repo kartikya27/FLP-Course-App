@@ -132,7 +132,11 @@ export function CourseDetailScreen({ navigation, route }: AppScreenProps<'Course
 
   const openLesson = (lesson: LessonSummary) => {
     if (lesson.isLocked) {
-      setNotice('Buy the course to unlock this lesson.');
+      setNotice(
+        lesson.lockReason === 'finish_previous'
+          ? 'Lessons open in order. Finish the lesson before this one to unlock it.'
+          : 'Buy the course to unlock this lesson.',
+      );
       return;
     }
     setNotice(null);

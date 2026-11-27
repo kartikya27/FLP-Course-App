@@ -2,9 +2,7 @@ import { Lock, Megaphone, PlayCircle, Reply, Send, Video as VideoIcon, X } from 
 import { useEffect, useRef, useState } from 'react';
 import {
   FlatList,
-  KeyboardAvoidingView,
   Linking,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useBatch, useBatchMessages, useMarkBatchRead, useSendBatchMessage } from '../../api/hooks';
 import type { BatchMessage, BatchSession } from '../../api/types';
 import { ApiError } from '../../lib/api-error';
+import { KeyboardView } from '../../ui/KeyboardView';
 import { formatIstTime, formatWhen, timeAgo } from '../../lib/format';
 import type { AppScreenProps } from '../../navigation/types';
 import { Badge } from '../../ui/Badge';
@@ -117,7 +116,7 @@ function Chat({ batchId }: { batchId: string }) {
   const sendError = send.error instanceof ApiError ? send.error.message : send.isError ? 'Could not send. Try again.' : null;
 
   return (
-    <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
+    <KeyboardView>
       {messages.isPending ? (
         <LoadingView />
       ) : messages.isError ? (
@@ -129,6 +128,8 @@ function Chat({ batchId }: { batchId: string }) {
           keyExtractor={m => m.id}
           contentContainerStyle={styles.messages}
           onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })}
+          // The keyboard shrinks the list: keep the newest message in view.
+          onLayout={() => list.current?.scrollToEnd({ animated: false })}
           ListEmptyComponent={<Text style={styles.empty}>No messages yet. Your teacher's notes and links will appear here.</Text>}
           renderItem={({ item }) => <Bubble m={item} onReply={setReplyTo} />}
         />
@@ -173,7 +174,7 @@ function Chat({ batchId }: { batchId: string }) {
         </View>
         {sendError ? <Text style={styles.error}>{sendError}</Text> : null}
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardView>
   );
 }
 

@@ -113,7 +113,7 @@ describe('catalog', () => {
     ]);
   });
 
-  it('unlocks everything and shows progress for an enrolled student', async () => {
+  it('opens lessons in order for an enrolled student and shows progress', async () => {
     const student = await createStudent(ctx);
     const { course, lessons } = await createCourse(ctx.db);
     await enroll(ctx.db, { userId: student.id, courseId: course.id });
@@ -124,9 +124,26 @@ describe('catalog', () => {
     expect(body.isEnrolled).toBe(true);
     expect(body.progress).toEqual({ completedLessons: 1, totalLessons: 4 });
     const all = body.sections.flatMap((s: { lessons: unknown[] }) => s.lessons);
-    expect(all.every((l: { isLocked: boolean }) => !l.isLocked)).toBe(true);
+    // The finished lesson and the next one are open; later ones wait for the next to be finished.
+    expect(all.map((l: { lockReason: string | null }) => l.lockReason)).toEqual([
+      null,
+      null,
+      'finish_previous',
+      'finish_previous',
+    ]);
+    expect(all.map((l: { isLocked: boolean }) => l.isLocked)).toEqual([false, false, true, true]);
     expect(all[0].isCompleted).toBe(true);
     expect(all[1].isCompleted).toBe(false);
+  });
+
+  it('says a lesson needs buying when the course is not bought', async () => {
+    const student = await createStudent(ctx);
+    const { course } = await createCourse(ctx.db);
+
+    const body = (await get(`/v1/courses/${course.slug}`, student.headers)).json();
+
+    const all = body.sections.flatMap((s: { lessons: unknown[] }) => s.lessons);
+    expect(all.map((l: { lockReason: string | null }) => l.lockReason)).toEqual([null, 'buy', 'buy', 'buy']);
   });
 
   it('treats an expired enrollment as not enrolled', async () => {
@@ -139,15 +156,19 @@ describe('catalog', () => {
     expect(body.isEnrolled).toBe(false);
   });
 
-  it('lists the upcoming live classes of the course', async () => {
+  it('lists the upcoming live classes of the course to its students only', async () => {
     const student = await createStudent(ctx);
+    const outsider = await createStudent(ctx, { phone: '+919876500077' });
     const { course } = await createCourse(ctx.db);
+    await enroll(ctx.db, { userId: student.id, courseId: course.id });
     await createLiveClass(ctx.db, { courseId: course.id, title: 'Soon', startsAt: minutesFromNow(60) });
     await createLiveClass(ctx.db, { courseId: course.id, title: 'Long gone', startsAt: minutesFromNow(-600) });
 
     const body = (await get(`/v1/courses/${course.slug}`, student.headers)).json();
+    const other = (await get(`/v1/courses/${course.slug}`, outsider.headers)).json();
 
     expect(body.liveClasses.map((c: { title: string }) => c.title)).toEqual(['Soon']);
+    expect(other.liveClasses).toEqual([]);
   });
 
   it('hides a draft course', async () => {

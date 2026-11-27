@@ -23,7 +23,9 @@ export function LiveClassCard({
   onPress: () => void;
   compact?: boolean;
 }) {
-  const subtitle = liveClass.course
+  const subtitle = liveClass.batch
+    ? `Batch · ${liveClass.batch.name}`
+    : liveClass.course
     ? liveClass.course.title
     : liveClass.pricePaise !== null
       ? `Standalone class · ${formatPrice(liveClass.pricePaise)}`
@@ -33,7 +35,7 @@ export function LiveClassCard({
     <Card onPress={onPress} accessibilityLabel={liveClass.title} style={[styles.card, compact && styles.compact]}>
       <View style={styles.top}>
         <LiveStatusBadge liveClass={liveClass} />
-        {liveClass.hasAccess ? <Badge label="BOOKED" tone="success" /> : null}
+        {liveClass.hasAccess ? <Badge label={liveClass.batch ? 'YOUR BATCH' : 'BOOKED'} tone="success" /> : null}
       </View>
       <Text numberOfLines={2} style={styles.title}>
         {liveClass.title}

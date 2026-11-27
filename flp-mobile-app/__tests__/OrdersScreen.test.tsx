@@ -4,7 +4,11 @@ import { apiFetch } from '../src/lib/api';
 import { OrdersScreen } from '../src/screens/account/OrdersScreen';
 import { navigationStub, renderWithQuery, routeApi, screenProps } from './helpers/api';
 
-jest.mock('../src/lib/api', () => ({ apiFetch: jest.fn() }));
+jest.mock('../src/lib/api', () => ({
+  apiFetch: jest.fn(),
+  authHeaders: jest.fn(async () => new Headers()),
+  onSessionReplaced: jest.fn(() => () => {}),
+}));
 const api = apiFetch as jest.Mock;
 
 function order(overrides: Partial<Order> = {}): Order {

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { Db } from '../../db/client.js';
 import { batchMembers, batchMessages, batches, liveClasses, profiles, teachers } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
+import { formatIstDateTime } from '../../lib/ist.js';
 import { recordAudit } from '../admin/audit.js';
 import { staffLiveClassSchema, staffRows, toStaffDto } from '../live/live.staff.dto.js';
 import { createClassMeeting, meetingColumns, requireZoom } from '../live/zoom-meetings.js';
@@ -169,6 +170,17 @@ export const batchesStaffRoutes: FastifyPluginAsyncZod<{ db: Db; zoomApi?: ZoomA
       const rows = await staffRows(db)
         .where(and(eq(liveClasses.batchId, batch.id), inArray(liveClasses.id, created.map((c) => c.id))))
         .orderBy(asc(liveClasses.startsAt));
+
+      const members = await db.select({ userId: batchMembers.userId }).from(batchMembers).where(eq(batchMembers.batchId, batch.id));
+      await app.notifier.notify(
+        members.map((m) => m.userId),
+        {
+          kind: 'class_scheduled',
+          title: starts.length > 1 ? `${starts.length} new classes scheduled` : 'New class scheduled',
+          body: `${b.title} · ${formatIstDateTime(starts[0]!)}${starts.length > 1 ? ' and more' : ''} (${batch.name})`,
+          data: { screen: 'Batch', batchId: batch.id },
+        },
+      );
       return reply.status(201).send(rows.map((r) => toStaffDto(r)));
     },
   );
@@ -238,6 +250,21 @@ export const batchesStaffRoutes: FastifyPluginAsyncZod<{ db: Db; zoomApi?: ZoomA
         .returning();
       const rows = await loadMessages(db, eq(batchMessages.id, created!.id));
       const previews = await replyPreviews(db, rows, liveInBatch(batch.id));
+
+      // An announcement reaches every member; a private message, only its student.
+      const to =
+        kind === 'announcement'
+          ? (await db.select({ userId: batchMembers.userId }).from(batchMembers).where(eq(batchMembers.batchId, batch.id))).map(
+              (m) => m.userId,
+            )
+          : [recipientId!];
+      const sender = request.teacher?.fullName ?? 'Your teacher';
+      await app.notifier.notify(to, {
+        kind: 'batch_message',
+        title: kind === 'announcement' ? `${batch.name}: new announcement` : `${sender} sent you a message`,
+        body: b.body.length > 140 ? `${b.body.slice(0, 137)}…` : b.body,
+        data: { screen: 'Batch', batchId: batch.id },
+      });
       return reply.status(201).send(toStaffMessage(rows[0]!, request.profile.id, previews));
     },
   );

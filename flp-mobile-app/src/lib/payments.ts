@@ -39,7 +39,7 @@ export async function openRazorpayCheckout(request: CheckoutRequest): Promise<Ch
       order_id: request.razorpayOrderId,
       amount: request.amountPaise,
       currency: 'INR',
-      name: 'FLP',
+      name: 'FLP Worldwide',
       description: request.itemTitle,
       prefill: {
         name: request.prefill.name ?? undefined,
