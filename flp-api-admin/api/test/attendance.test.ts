@@ -249,4 +249,73 @@ describe('attendance', () => {
 
     expect(await ctx.db.select().from(classAttendance)).toHaveLength(0);
   });
+
+  describe('report export', () => {
+    const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+    const report = (query: string, headers = teacher.headers) =>
+      ctx.app.inject({ method: 'GET', url: `/v1/staff/attendance/report?from=2026-01-01&to=${today}&${query}`, headers });
+    const lines = (csv: string) => csv.replace(/^\uFEFF/, '').trim().split('\r\n');
+
+    it('exports one row per student per class, without numbers for a teacher', async () => {
+      const c = await liveNow();
+      await join(c.id, asha);
+      await mark(c.id, [{ userId: ravi.id, status: 'absent' }]);
+
+      const res = await report('format=detailed');
+
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['content-type']).toContain('text/csv');
+      expect(res.headers['content-disposition']).toMatch(/attachment; filename="flp-attendance-detailed-2026-01-01-to-/);
+      const [header, ...rows] = lines(res.body);
+      expect(header).toBe('Date,Time (IST),Class,Batch,Teacher,Student,Attended,Attendance,Marked by,Joined from the app at');
+      expect(rows).toHaveLength(2);
+      expect(rows.find((r) => r.includes('Asha Verma'))).toMatch(/Online,Present,Joined from the app,/);
+      expect(rows.find((r) => r.includes('Ravi Offline'))).toMatch(/Offline,Absent,Meera Kapoor,$/);
+    });
+
+    it('gives the admin the mobile numbers', async () => {
+      await ctx.db.execute(sql`update profiles set phone = '+919876543210' where id = ${asha.id}`);
+      await liveNow();
+      const admin = await createAdmin(ctx);
+
+      const [header, ...rows] = lines((await report('format=detailed', admin.headers)).body);
+
+      expect(header).toContain('Student,Mobile,Attended');
+      expect(rows.find((r) => r.includes('Asha Verma'))).toContain('+919876543210');
+    });
+
+    it('exports a batch register with a column per class and totals', async () => {
+      const a = await createLiveClass(ctx.db, { batchId, teacherId: teacher.teacherId, startsAt: minutesFromNow(-300), durationMinutes: 60 });
+      const b = await createLiveClass(ctx.db, { batchId, teacherId: teacher.teacherId, startsAt: minutesFromNow(-200), durationMinutes: 60 });
+      await mark(a.id, [{ userId: asha.id, status: 'present' }, { userId: ravi.id, status: 'present' }]);
+      await mark(b.id, [{ userId: asha.id, status: 'present' }, { userId: ravi.id, status: 'absent' }]);
+
+      const [header, ...rows] = lines((await report(`format=register&batchId=${batchId}`)).body);
+
+      expect(header!.startsWith('Student,Usually attends,')).toBe(true);
+      expect(header!.endsWith(',Classes held,Present,Absent,Attendance %')).toBe(true);
+      expect(rows).toContain('Asha Verma,Online,P,P,2,2,0,100%');
+      expect(rows).toContain('Ravi Offline,Offline,P (offline),A (offline),2,1,1,50%');
+    });
+
+    it('needs a batch for the register, and keeps other teachers out', async () => {
+      expect((await report('format=register')).json().error.message).toBe('Choose a batch for the register');
+      const other = await createTeacher(ctx, { fullName: 'Other Teacher' });
+      expect((await report(`format=detailed&batchId=${batchId}`, other.headers)).statusCode).toBe(403);
+    });
+
+    it("never lets a student's name run as a spreadsheet formula", async () => {
+      await ctx.db.execute(sql`update profiles set full_name = '=HYPERLINK("http://x","y")' where id = ${asha.id}`);
+      await liveNow();
+
+      const body = (await report('format=detailed')).body;
+
+      expect(body).toContain(`"'=HYPERLINK(""http://x"",""y"")"`);
+    });
+
+    it('refuses a range longer than a year', async () => {
+      const res = await ctx.app.inject({ method: 'GET', url: '/v1/staff/attendance/report?from=2024-01-01&to=2026-01-01', headers: teacher.headers });
+      expect(res.json().error.message).toBe('Pick at most a year at a time');
+    });
+  });
 });

@@ -384,8 +384,8 @@ export function useAdminBatches() {
   return useQuery({ queryKey: keys.adminBatches, queryFn: () => apiFetch<Batch[]>('/v1/admin/batches') })
 }
 
-export function useStaffBatches() {
-  return useQuery({ queryKey: keys.staffBatches, queryFn: () => apiFetch<Batch[]>('/v1/staff/batches'), refetchInterval: 15_000 })
+export function useStaffBatches(enabled = true) {
+  return useQuery({ queryKey: keys.staffBatches, queryFn: () => apiFetch<Batch[]>('/v1/staff/batches'), refetchInterval: 15_000, enabled })
 }
 
 export function useStaffBatch(id: string) {

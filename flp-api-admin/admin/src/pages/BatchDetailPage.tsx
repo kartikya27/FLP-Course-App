@@ -14,6 +14,7 @@ import {
 } from '@/api/hooks'
 import type { AdminLiveClass, AttendanceMode, BatchDetail } from '@/api/types'
 import { useAuth } from '@/auth/AuthProvider'
+import { AttendanceExport } from '@/components/AttendanceExport'
 import { ChatPanel } from '@/components/ChatPanel'
 import { ClassActions } from '@/components/ClassActions'
 import { ConfirmButton } from '@/components/ConfirmButton'
@@ -392,9 +393,12 @@ function RegisterTab({ batchId }: { batchId: string }) {
   }
   return (
     <div className="space-y-2">
-      <p className="text-muted-foreground text-sm">
-        P present · A absent · – not marked. Offline marks show a small “off”. Click a class to take its attendance.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-muted-foreground text-sm">
+          P present · A absent · – not marked. Offline marks show a small “off”. Click a class to take its attendance.
+        </p>
+        <AttendanceExport batchId={batchId} />
+      </div>
       <div className="bg-card overflow-x-auto rounded-[10px] border">
         <table className="w-full text-sm">
           <thead>

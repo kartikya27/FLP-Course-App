@@ -2,11 +2,12 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }))
+const { apiFetch, apiDownload } = vi.hoisted(() => ({ apiFetch: vi.fn(), apiDownload: vi.fn() }))
 vi.mock('@/lib/supabase', () => ({ supabase: { auth: {} } }))
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   apiFetch,
+  apiDownload,
 }))
 
 import type { AttendanceSheet } from '@/api/types'
@@ -242,5 +243,51 @@ describe('batch students and register', () => {
     await waitFor(() =>
       expect(bodyOf(apiFetch, 'POST', `/v1/admin/batches/${batchId}/members`)).toEqual({ userId: ravi, mode: 'offline' }),
     )
+  })
+})
+
+describe('attendance export', () => {
+  beforeEach(() => {
+    apiFetch.mockReset()
+    apiDownload.mockReset().mockResolvedValue(undefined)
+  })
+
+  const batches = [{ id: batchId, name: 'A1 Jhotwara Batch' }]
+
+  it('downloads a detailed report for a batch and date range', async () => {
+    routeApi(apiFetch, { '/v1/staff/attendance/classes': [], '/v1/staff/batches': batches })
+    renderPage(<AttendancePage />, { role: 'teacher' })
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Export report' }))
+    const dialog = await screen.findByRole('dialog')
+    await waitFor(() => expect(within(dialog).getByRole('option', { name: 'A1 Jhotwara Batch' })).toBeInTheDocument())
+    await userEvent.selectOptions(within(dialog).getByLabelText('Batch'), batchId)
+    const from = within(dialog).getByLabelText('From')
+    await userEvent.clear(from)
+    await userEvent.type(from, '2026-11-01')
+    const to = within(dialog).getByLabelText('To')
+    await userEvent.clear(to)
+    await userEvent.type(to, '2026-11-28')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Download CSV' }))
+
+    await waitFor(() =>
+      expect(apiDownload).toHaveBeenCalledWith(
+        `/v1/staff/attendance/report?format=detailed&from=2026-11-01&to=2026-11-28&batchId=${batchId}`,
+        'flp-attendance-detailed.csv',
+      ),
+    )
+  })
+
+  it('asks for a batch before a register', async () => {
+    routeApi(apiFetch, { '/v1/staff/attendance/classes': [], '/v1/staff/batches': batches })
+    renderPage(<AttendancePage />, { role: 'teacher' })
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Export report' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('radio', { name: /Register/ }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Download CSV' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Choose a batch for the register')
+    expect(apiDownload).not.toHaveBeenCalled()
   })
 })

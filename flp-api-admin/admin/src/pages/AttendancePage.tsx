@@ -1,6 +1,7 @@
 import { ClipboardCheck } from 'lucide-react'
 import { Link } from 'react-router'
 import { useAttendanceClasses } from '@/api/hooks'
+import { AttendanceExport } from '@/components/AttendanceExport'
 import { PageHeader } from '@/components/PageHeader'
 import { ErrorState, LoadingRows } from '@/components/States'
 import { StatusBadge } from '@/components/StatusBadge'
@@ -17,6 +18,7 @@ export function AttendancePage() {
       <PageHeader
         title="Attendance"
         description="Students who join from the app are marked present by themselves. Mark offline students, and anyone who missed the class, here."
+        actions={<AttendanceExport />}
       />
       {classes.isPending ? (
         <LoadingRows rows={6} />

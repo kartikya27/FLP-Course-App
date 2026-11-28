@@ -17,6 +17,7 @@ import {
   rosterCounts,
   saveMarks,
 } from './attendance.repo.js';
+import { detailedReport, registerReport } from './attendance.report.js';
 
 const id = z.object({ id: z.uuid() });
 const mode = z.enum(['online', 'offline']);
@@ -233,6 +234,39 @@ export const attendanceRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, {
       const batch = await findBatch(db, request.params.id);
       assertTeachesBatch(request, batch);
       return batchRegister(db, batch.id);
+    },
+  );
+
+  // Attendance report as a CSV download. detailed: one row per student per class. register: one
+  // row per student of a batch, one column per class. Dates are IST days, inclusive.
+  app.get(
+    '/v1/staff/attendance/report',
+    {
+      ...staff,
+      config: { rateLimit: { max: 30, timeWindow: '1 minute', keyGenerator: (req) => req.profile?.id ?? req.ip } },
+      schema: {
+        querystring: z.object({
+          format: z.enum(['detailed', 'register']).default('detailed'),
+          batchId: z.uuid().optional(),
+          from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'from looks like 2026-11-01'),
+          to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'to looks like 2026-11-30'),
+        }),
+      },
+    },
+    async (request, reply) => {
+      const q = request.query;
+      if (q.batchId) assertTeachesBatch(request, await findBatch(db, q.batchId));
+      const scope = { teacherId: request.teacher?.id ?? null, withPhones: request.profile.role === 'admin', batchId: q.batchId, from: q.from, to: q.to };
+      if (q.format === 'register' && !q.batchId) {
+        throw new AppError(400, 'VALIDATION_ERROR', 'Choose a batch for the register');
+      }
+      const csv = q.format === 'register' ? await registerReport(db, { ...scope, batchId: q.batchId! }) : await detailedReport(db, scope);
+      const name = `flp-attendance-${q.format}-${q.from}-to-${q.to}.csv`;
+      return reply
+        .header('content-type', 'text/csv; charset=utf-8')
+        .header('content-disposition', `attachment; filename="${name}"`)
+        .header('cache-control', 'no-store')
+        .send(csv);
     },
   );
 
