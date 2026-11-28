@@ -130,7 +130,10 @@ Hosting:
   - Zoho CPaaS: SMS key, sender and DLT template; email key and a verified domain.
   - Paste them into Hostinger. `AUTH_TOKEN_SECRET` is already in `.env.hostinger`.
 - Local `api/.env` has `ZOOM_CLIENT_ID`/`ZOOM_CLIENT_SECRET` but an empty `ZOOM_ACCOUNT_ID`, so the local API refuses to start. Fill it in or blank the other two.
-- Zoom keys: Server-to-Server OAuth, webhook secret, Meeting SDK. Cloud recording needs a paid Zoom plan. They are commented out in `.env.hostinger`, so on the live server classes get no Zoom meeting and a teacher's **Start class** answers "no Zoom meeting created by FLP".
+- Zoom: done 2026-11-28. The Server-to-Server OAuth app "FLP Live Classes" is in the FLP IT Team Zoom account, and its keys are on Hostinger and in `api/.env`. The live admin shows Zoom connected, and the 8 upcoming classes got meetings. Still open:
+  - The account is on the free **Basic** plan: meetings stop at 40 minutes and there's no cloud recording. Upgrade to Pro for real classes.
+  - After upgrading, add the recordings webhook: Feature → Event Subscriptions, URL `/v1/webhooks/zoom`, event "All Recordings have completed".
+  - Local `ZOOM_WEBHOOK_SECRET` is still an old value. Use the app's Secret Token.
 - Hostinger environment:
   - Set `CORS_ORIGINS` to the real admin panel address. The template still says `REPLACE-WITH-YOUR-VERCEL-ADDRESS`.
   - Set `BUNNY_STREAM_LIBRARY_ID` and `BUNNY_STREAM_API_KEY` so video uploads work.

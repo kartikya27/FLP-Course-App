@@ -11,7 +11,7 @@ metadata:
 Phase 3 (teachers, batches, Zoom, recordings, batch chat, redesign) was built 2026-11-25. On 2026-11-27 the watch-to-unlock rules were added: server-credited watching (max 2.25x real time, migration 0004), lessons unlock in order, live classes visible only to students with access, Android FLAG_SECURE while videos play, and a 2 s splash hold.
 
 Pending on the owner's side:
-- Zoom keys (Server-to-Server OAuth, webhook secret, Meeting SDK). Cloud recording needs a paid Zoom plan.
+- Zoom: done 2026-11-28. S2S OAuth app "FLP Live Classes" in the FLP IT Team Zoom account (free Basic plan: 40-min meetings, no cloud recording), keys on Hostinger and in api/.env, host flpitteam@gmail.com. Still open: recordings webhook (needs Pro), local ZOOM_WEBHOOK_SECRET still an old value, Meeting SDK keys unset.
 - Hosted (Supabase) DB needs migrations up to 0006 applied before deploying the new API (0006 = login_codes, 2026-11-28).
 - Bunny Stream library has token auth OFF and blocks requests without an allowed Referer. Local `.env` sets BUNNY_STREAM_REFERER=https://iframe.mediadelivery.net/ as a stopgap; better is token auth ON in Bunny.
 - Razorpay test keys are in local api/.env only; .env.hostinger has them commented.
