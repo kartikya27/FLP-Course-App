@@ -31,6 +31,10 @@ const byValue: Record<string, { label: string; tone: keyof typeof tones }> = {
   pending: { label: 'Waiting for Zoom', tone: 'amber' },
   copying: { label: 'Saving to cloud', tone: 'blue' },
   ready: { label: 'Saved', tone: 'green' },
+  // Chapter quiz attempts.
+  grading: { label: 'AI checking', tone: 'blue' },
+  graded: { label: 'Marked', tone: 'green' },
+  needs_review: { label: 'Needs your marks', tone: 'amber' },
 }
 
 export function StatusBadge({ value, className }: { value: string; className?: string }) {

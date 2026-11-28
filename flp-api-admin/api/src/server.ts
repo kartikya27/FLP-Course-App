@@ -7,6 +7,7 @@ import { createTokenVerifier } from './lib/token-verifier.js';
 import type { CodeLogin, DemoLogin } from './modules/auth/auth.routes.js';
 import type { AppConfig } from './modules/app-config/app-config.routes.js';
 import { mailerFromEnv, otpChannelsFromEnv } from './modules/messaging/setup.js';
+import { createClaudeQuizAi } from './modules/quiz/quiz-ai.js';
 import { startJobs } from './jobs/index.js';
 import { createBunnyStream } from './modules/bunny/bunny-stream.js';
 import { createBunnyPlayback, createSamplePlayback } from './modules/learning/playback.js';
@@ -89,6 +90,7 @@ const login: CodeLogin | undefined =
     : undefined;
 if (login && !provisionAuthUser) throw new Error('Login codes on a hosted database need SUPABASE_SERVICE_ROLE_KEY');
 const corsOrigins = env.CORS_ORIGINS.split(',').map((origin) => origin.trim());
+const quizAi = env.ANTHROPIC_API_KEY ? createClaudeQuizAi({ apiKey: env.ANTHROPIC_API_KEY, model: env.QUIZ_AI_MODEL }) : undefined;
 // Links in emails point at the admin panel: its own setting, else the first non-local CORS origin.
 const adminPanelUrl = env.ADMIN_PANEL_URL ?? corsOrigins.find((origin) => !/localhost|127\.0\.0\.1/.test(origin));
 const appConfig: AppConfig = {
@@ -164,6 +166,7 @@ const app = await buildApp({
   mailer,
   adminPanelUrl,
   appConfig,
+  quizAi,
   provisionAuthUser,
   deleteAuthUser: authUserRemover(env, db),
   payments,
@@ -191,7 +194,7 @@ const app = await buildApp({
         : false
       : env.TRUST_PROXY === 'true' || (env.TRUST_PROXY !== 'false' && Number(env.TRUST_PROXY)),
 });
-const stopJobs = startJobs({ db, zoom: zoomApi, bunny, notifier: app.notifier, log: app.log });
+const stopJobs = startJobs({ db, zoom: zoomApi, bunny, notifier: app.notifier, quizAi, log: app.log });
 app.addHook('onClose', async () => {
   stopJobs();
   await db.$client.end();
@@ -216,6 +219,7 @@ app.log.info(
     demoTeacher: Boolean(demo?.teacherPassword),
     loginCodes: login ? otpChannels.map((c) => c.provider).join(' → ') || 'email only' : 'off',
     email: mailer ? mailer.provider : 'off',
+    quizAi: quizAi ? (env.QUIZ_AI_MODEL ?? 'claude-opus-5-5') : 'off',
     payments: payments ? (payments.keyId.startsWith('rzp_test_') ? 'razorpay test mode' : 'razorpay live') : 'off',
     webhook: Boolean(payments?.verifyWebhookSignature),
     zoomSdk: Boolean(zoom),

@@ -137,9 +137,23 @@ Hosting:
   - Student: `PUT /v1/live-classes/:id/attendance-mode`.
   - `POST /v1/admin/batches/:id/members` takes `mode`.
 
+**2026-11-28: logo, attendance export, AI chapter quizzes.**
+- **Logo:** the wordmark reads **WORLDWIDES** (app splash and screens, admin panel). The original letters were kept, an S drawn to match was added, and the ten letters span the same width under "FLP". App copy such as "FLP Worldwide" in text was not changed.
+- **Attendance export** (admin panel → Attendance → Export report, or Batch → Attendance tab): a CSV for a date range, either Detailed (one row per student per class) or Register (a column per class, with totals and %). Teachers get only their own classes and no phone numbers.
+- **AI chapter quizzes** (migration **`0008`**: `course_sections.description`, `quiz_questions`, `quiz_attempts`):
+  - Each chapter has a description and a question bank. Admin panel → **Chapter quizzes** → a chapter → "Write with AI": Claude (`claude-opus-5-5`, with refusal fallback) writes short-answer questions, each with a model answer. Staff can edit, hide, delete or add their own.
+  - **Students:** once every lesson of a chapter is done, the app shows "Chapter quiz" after it. A student gets 3 random questions and answers in their own words.
+  - **Marking:** Claude marks each answer correct, partly or wrong, with feedback, in the background (the app polls). A failed mark is retried by the minute job, and after 3 tries the attempt goes to the teacher.
+  - **Limits:** 3 attempts per chapter.
+  - **Reports:** admin panel → **Quiz reports** (sidebar badge = to check). The teacher sees every answer with the AI's mark, can change marks and leave a note, and the student sees both.
+  - **Without `ANTHROPIC_API_KEY`:** staff write the questions and mark the answers.
+  - **API:** student `POST /v1/sections/:id/quiz`, `GET /v1/quiz-attempts/:id`, `POST /v1/quiz-attempts/:id/submit`. Staff routes are under `/v1/staff/quiz/*`, `/v1/staff/sections/:id/*`, `/v1/staff/quiz-questions/*` and `/v1/staff/quiz-attempts*`. Course detail sections carry `quiz`.
+
 ## 4. What is pending
 
 **For the owner to set up:**
+- **AI quizzes:** put an Anthropic API key in Hostinger as `ANTHROPIC_API_KEY` (console.anthropic.com → API keys) and redeploy. The start-up log then shows `quizAi: "claude-opus-5-5"`.
+- **Not deployed yet:** the logo, the attendance export and the quizzes need migration `0008` on the hosted database, a push, and a new APK (versionCode 3 / 1.2 is already set; the app parts aren't built yet).
 - Done 2026-11-28: the hosted database has every migration up to `0006`, and commit `ab9cdd1` is live. Pushing `main` redeploys both sites by themselves (Hostinger in about 80 s, Vercel in a few minutes). For the next migration, use the Session pooler (port 5432) from your laptop before pushing.
 - **Rotate the Supabase database password.** The GitHub repo is public, and an old commit has a test string almost identical to it. Supabase → Database → Settings → Reset password, then update `DATABASE_URL` on Hostinger and in `api/.env`. Don't reuse that password family for Zoom or Razorpay secrets.
 - The live addresses:

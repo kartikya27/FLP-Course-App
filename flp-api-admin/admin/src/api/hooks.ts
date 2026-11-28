@@ -1,6 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import type {
+  QuizBank,
+  QuizCourse,
+  QuizReport,
+  QuizReportList,
+  QuizVerdict,
   AttendanceClass,
   AttendanceMode,
   AttendanceSheet,
@@ -57,6 +62,10 @@ export const keys = {
   attendanceClasses: (batchId?: string) => ['attendance-classes', batchId ?? 'all'] as const,
   attendanceSheet: (classId: string) => ['attendance-sheet', classId] as const,
   register: (batchId: string) => ['attendance-register', batchId] as const,
+  quizCourses: ['quiz-courses'] as const,
+  quizBank: (sectionId: string) => ['quiz-bank', sectionId] as const,
+  quizReports: (filter: string) => ['quiz-reports', filter] as const,
+  quizReport: (id: string) => ['quiz-report', id] as const,
 }
 
 export function useDashboard() {
@@ -609,5 +618,80 @@ export function useSendNotification() {
     mutationFn: (body: NotificationAudience & { title: string; body: string }) =>
       apiFetch<{ recipients: number }>('/v1/admin/notifications', json('POST', body)),
     onSuccess: () => client.invalidateQueries({ queryKey: keys.sentNotifications }),
+  })
+}
+
+// ---- Chapter quizzes ----
+
+export function useQuizCourses() {
+  return useQuery({ queryKey: keys.quizCourses, queryFn: () => apiFetch<QuizCourse[]>('/v1/staff/quiz/courses') })
+}
+
+export function useQuizBank(sectionId: string) {
+  return useQuery({ queryKey: keys.quizBank(sectionId), queryFn: () => apiFetch<QuizBank>(`/v1/staff/sections/${sectionId}/quiz`) })
+}
+
+function useBankMutation<V>(sectionId: string, request: (vars: V) => Promise<unknown>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: request,
+    onSuccess: (data) => {
+      // Routes that answer with the whole bank update it in place; the rest refetch it.
+      if (data && typeof data === 'object' && 'questions' in data) client.setQueryData(keys.quizBank(sectionId), data)
+      else client.invalidateQueries({ queryKey: keys.quizBank(sectionId) })
+      client.invalidateQueries({ queryKey: keys.quizCourses })
+    },
+  })
+}
+
+export const useSaveChapterDescription = (sectionId: string) =>
+  useBankMutation(sectionId, (description: string) => apiFetch<QuizBank>(`/v1/staff/sections/${sectionId}`, json('PATCH', { description })))
+
+export const useGenerateQuestions = (sectionId: string) =>
+  useBankMutation(sectionId, (count: number) =>
+    apiFetch<QuizBank>(`/v1/staff/sections/${sectionId}/quiz-questions/generate`, json('POST', { count })),
+  )
+
+export const useAddQuestion = (sectionId: string) =>
+  useBankMutation(sectionId, (body: { question: string; answerKey: string }) =>
+    apiFetch(`/v1/staff/sections/${sectionId}/quiz-questions`, json('POST', body)),
+  )
+
+export const useUpdateQuestion = (sectionId: string) =>
+  useBankMutation(sectionId, ({ id, ...body }: { id: string; question?: string; answerKey?: string; active?: boolean }) =>
+    apiFetch(`/v1/staff/quiz-questions/${id}`, json('PATCH', body)),
+  )
+
+export const useDeleteQuestion = (sectionId: string) =>
+  useBankMutation(sectionId, (id: string) => apiFetch(`/v1/staff/quiz-questions/${id}`, { method: 'DELETE' }))
+
+export type QuizReportFilter = 'todo' | 'needs_review' | 'all'
+
+export function useQuizReports(filter: QuizReportFilter) {
+  return useQuery({
+    queryKey: keys.quizReports(filter),
+    queryFn: () => apiFetch<QuizReportList>(`/v1/staff/quiz-attempts?filter=${filter}`),
+    refetchInterval: 30_000,
+  })
+}
+
+export function useQuizReport(id: string) {
+  return useQuery({
+    queryKey: keys.quizReport(id),
+    queryFn: () => apiFetch<QuizReport>(`/v1/staff/quiz-attempts/${id}`),
+    // While the AI is still marking, check again shortly.
+    refetchInterval: (query) => (query.state.data?.status === 'grading' ? 4_000 : false),
+  })
+}
+
+export function useReviewQuizReport(id: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { marks?: Array<{ questionId: string; verdict: QuizVerdict }>; note?: string | null }) =>
+      apiFetch<QuizReport>(`/v1/staff/quiz-attempts/${id}`, json('PATCH', body)),
+    onSuccess: (report) => {
+      client.setQueryData(keys.quizReport(id), report)
+      client.invalidateQueries({ queryKey: ['quiz-reports'] })
+    },
   })
 }

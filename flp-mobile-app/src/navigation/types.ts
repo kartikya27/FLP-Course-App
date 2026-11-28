@@ -42,6 +42,8 @@ export type AppStackParamList = {
   About: undefined;
   Notifications: undefined;
   PdfReader: { lessonId: string; title: string };
+  // A chapter quiz: starts (or reopens) the attempt, or shows `attemptId` when given.
+  Quiz: { sectionId: string; chapterTitle: string; attemptId?: string };
 };
 
 export type AppScreenProps<T extends keyof AppStackParamList> = NativeStackScreenProps<AppStackParamList, T>;

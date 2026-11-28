@@ -9,6 +9,7 @@ import { SUPPORT } from '../config/app';
 import { apiFetch, type ProfileDto } from '../lib/api';
 import { useSession } from '../state/session';
 import type {
+  QuizAttempt,
   AttendanceMode,
   ClassAttendance,
   AppConfig,
@@ -50,6 +51,7 @@ export const queryKeys = {
   recording: (id: string) => ['recording', id] as const,
   notifications: ['notifications'] as const,
   appConfig: ['app-config'] as const,
+  quizAttempt: (id: string) => ['quiz-attempt', id] as const,
   unreadNotifications: ['notifications', 'unread'] as const,
 };
 
@@ -339,6 +341,43 @@ export function useSetAttendanceMode(classId: string) {
       client.invalidateQueries({ queryKey: queryKeys.liveClass(classId) });
       client.invalidateQueries({ queryKey: ['batch'] });
       client.invalidateQueries({ queryKey: queryKeys.batches });
+    },
+  });
+}
+
+// Starts a chapter's quiz (3 random questions), or reopens the unanswered one.
+export function useStartQuiz() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (sectionId: string) => apiFetch<QuizAttempt>(`/v1/sections/${sectionId}/quiz`, { method: 'POST' }),
+    onSuccess: attempt => {
+      client.setQueryData(queryKeys.quizAttempt(attempt.id), attempt);
+      client.invalidateQueries({ queryKey: ['course'] });
+    },
+  });
+}
+
+// An attempt; while the AI is marking it, it is checked again every few seconds.
+export function useQuizAttempt(id: string | null) {
+  return useQuery({
+    queryKey: queryKeys.quizAttempt(id ?? 'none'),
+    queryFn: () => apiFetch<QuizAttempt>(`/v1/quiz-attempts/${id}`),
+    enabled: Boolean(id),
+    refetchInterval: query => (query.state.data?.status === 'grading' ? 3_000 : false),
+  });
+}
+
+export function useSubmitQuiz(attemptId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (answers: Array<{ questionId: string; answer: string }>) =>
+      apiFetch<QuizAttempt>(`/v1/quiz-attempts/${attemptId}/submit`, {
+        method: 'POST',
+        body: JSON.stringify({ answers }),
+      }),
+    onSuccess: attempt => {
+      client.setQueryData(queryKeys.quizAttempt(attempt.id), attempt);
+      client.invalidateQueries({ queryKey: ['course'] });
     },
   });
 }

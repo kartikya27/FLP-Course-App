@@ -306,3 +306,65 @@ export interface BatchRegister {
     marks: Record<string, { status: AttendanceStatus | null; mode: AttendanceMode }>
   }>
 }
+
+export type QuizVerdict = 'correct' | 'partly' | 'wrong'
+export type QuizAttemptStatus = 'open' | 'grading' | 'graded' | 'needs_review'
+
+export interface QuizCourse {
+  id: string
+  title: string
+  status: string
+  chapters: Array<{ id: string; title: string; hasDescription: boolean; questions: number }>
+}
+
+export interface QuizQuestion {
+  id: string
+  question: string
+  // What a correct answer must say; the AI marks against it.
+  answerKey: string
+  source: 'ai' | 'staff'
+  active: boolean
+  createdAt: string
+}
+
+export interface QuizBank {
+  section: { id: string; title: string; description: string; course: { id: string; title: string } }
+  aiEnabled: boolean
+  questionsPerQuiz: number
+  questions: QuizQuestion[]
+}
+
+export interface QuizReportSummary {
+  id: string
+  student: { id: string; fullName: string | null }
+  course: { id: string; title: string }
+  chapter: { id: string; title: string }
+  status: QuizAttemptStatus
+  correct: number | null
+  partly: number | null
+  total: number
+  submittedAt: string | null
+  reviewed: boolean
+}
+
+export interface QuizReport extends QuizReportSummary {
+  items: Array<{
+    questionId: string
+    question: string
+    answerKey: string
+    answer: string | null
+    verdict: QuizVerdict | null
+    feedback: string | null
+    byTeacher: boolean
+  }>
+  teacherNote: string | null
+  gradingError: string | null
+  reviewedByName: string | null
+  reviewedAt: string | null
+  gradedAt: string | null
+}
+
+export interface QuizReportList {
+  counts: { needsReview: number; unreviewed: number }
+  items: QuizReportSummary[]
+}

@@ -4,6 +4,8 @@ import type { BunnyStream } from '../modules/bunny/bunny-stream.js';
 import type { ZoomApi } from '../modules/zoom/zoom-api.js';
 import type { Notifier } from '../modules/notifications/notifier.js';
 import { deleteOldLoginCodes } from '../modules/auth/login-codes.js';
+import type { QuizAi } from '../modules/quiz/quiz-ai.js';
+import { gradePending } from '../modules/quiz/quiz.service.js';
 import { remindUpcomingClasses } from './class-reminders.js';
 import { copyRecordings } from './copy-recordings.js';
 import { endOverdueClasses } from './end-classes.js';
@@ -17,6 +19,7 @@ export function startJobs(deps: {
   zoom?: ZoomApi;
   bunny?: BunnyStream;
   notifier?: Notifier;
+  quizAi?: QuizAi;
   log: FastifyBaseLogger;
 }): () => void {
   let running = false;
@@ -29,6 +32,8 @@ export function startJobs(deps: {
       const reminded = await remindUpcomingClasses(deps);
       if (reminded) deps.log.info({ reminded }, 'Reminded students of classes starting soon');
       await copyRecordings(deps);
+      // Quiz answers whose AI marking failed or was cut off by a restart.
+      if (deps.quizAi) await gradePending(deps.db, deps.quizAi, deps.log);
       // Once an hour is plenty for clearing used login codes.
       if (new Date().getMinutes() === 0) await deleteOldLoginCodes(deps.db);
     } catch (err) {

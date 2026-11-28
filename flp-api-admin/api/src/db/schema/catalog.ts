@@ -58,6 +58,9 @@ export const courseSections = pgTable(
       .notNull()
       .references(() => courses.id, { onDelete: 'cascade' }),
     title: text('title').notNull(),
+    // What the chapter teaches, in a few lines. The AI writes the chapter quiz from it (and the
+    // lesson titles and reading lessons).
+    description: text('description').notNull().default(''),
     sortOrder: integer('sort_order').notNull().default(0),
   },
   (t) => [index('course_sections_course_idx').on(t.courseId)],

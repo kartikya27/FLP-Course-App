@@ -30,6 +30,26 @@ export const courseDetailSchema = courseCardSchema.extend({
     z.object({
       id: z.uuid(),
       title: z.string(),
+      // The chapter quiz, for students of the course; null when the chapter has none.
+      quiz: z
+        .object({
+          // Questions asked per attempt.
+          questions: z.number().int(),
+          // Every lesson of the chapter is completed.
+          unlocked: z.boolean(),
+          attemptsUsed: z.number().int(),
+          attemptsLeft: z.number().int(),
+          last: z
+            .object({
+              id: z.uuid(),
+              status: z.enum(['open', 'grading', 'graded', 'needs_review']),
+              correct: z.number().int().nullable(),
+              partly: z.number().int().nullable(),
+              total: z.number().int(),
+            })
+            .nullable(),
+        })
+        .nullable(),
       lessons: z.array(
         z.object({
           id: z.uuid(),

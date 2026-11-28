@@ -9,4 +9,5 @@ export * from './learning.js';
 export * from './live.js';
 export * from './login-codes.js';
 export * from './profiles.js';
+export * from './quiz.js';
 export * from './teachers.js';

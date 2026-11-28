@@ -7,6 +7,7 @@ import { AppError } from '../../lib/errors.js';
 import { activeCourseEnrollment, enrolledCourseIds } from '../access/access.repo.js';
 import { courseCardSchema, courseDetailSchema } from './catalog.dto.js';
 import { openLessonIds } from '../learning/watch.js';
+import { MAX_ATTEMPTS, QUIZ_SIZE, quizStates } from '../quiz/quiz.service.js';
 import {
   completedLessonIds,
   findPublishedCourse,
@@ -114,6 +115,24 @@ export const catalogRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db
             )
             .orderBy(asc(liveClasses.startsAt));
 
+      // Chapter quizzes, for the course's students.
+      const quizzes = enrollment ? await quizStates(db, request.profile.id, sections.map((s) => s.id)) : new Map();
+      const quizOf = (s: (typeof sections)[number]) => {
+        const q = quizzes.get(s.id);
+        if (!q || (!q.questions && !q.attempts)) return null;
+        const last = q.last;
+        const marked = last?.status === 'graded';
+        return {
+          questions: Math.min(q.questions, QUIZ_SIZE),
+          unlocked: s.lessons.every((l) => completed.has(l.id)),
+          attemptsUsed: q.attempts,
+          attemptsLeft: Math.max(MAX_ATTEMPTS - q.attempts, 0),
+          last: last
+            ? { id: last.id, status: last.status, correct: marked ? last.correct : null, partly: marked ? last.partly : null, total: last.total }
+            : null,
+        };
+      };
+
       const [teacher] = course.teacherId
         ? await db
             .select({ name: teachers.fullName, headline: teachers.headline, bio: teachers.bio, photoUrl: teachers.photoUrl })
@@ -132,6 +151,7 @@ export const catalogRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db
         sections: sections.map((s) => ({
           id: s.id,
           title: s.title,
+          quiz: quizOf(s),
           lessons: s.lessons.map((l) => ({
             id: l.id,
             title: l.title,

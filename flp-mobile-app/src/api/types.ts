@@ -61,7 +61,8 @@ export interface CourseDetail extends CourseCard {
   teacher?: CourseTeacher | null;
   expiresAt: string | null;
   progress: Progress | null;
-  sections: Array<{ id: string; title: string; lessons: LessonSummary[] }>;
+  // `quiz` is the chapter quiz (absent from older APIs, null when the chapter has none).
+  sections: Array<{ id: string; title: string; quiz?: ChapterQuiz | null; lessons: LessonSummary[] }>;
   liveClasses: Array<{ id: string; title: string; startsAt: string; durationMinutes: number; status: LiveStatus }>;
 }
 
@@ -286,4 +287,42 @@ export interface AppConfig {
   };
   minAppVersion: string | null;
   updateUrl: string | null;
+}
+
+export type QuizVerdict = 'correct' | 'partly' | 'wrong';
+export type QuizStatus = 'open' | 'grading' | 'graded' | 'needs_review';
+
+// A chapter's quiz as the course page shows it.
+export interface ChapterQuiz {
+  // Questions asked per attempt.
+  questions: number;
+  // Every lesson of the chapter is completed.
+  unlocked: boolean;
+  attemptsUsed: number;
+  attemptsLeft: number;
+  last: { id: string; status: QuizStatus; correct: number | null; partly: number | null; total: number } | null;
+}
+
+// One go at a chapter quiz. Marks, feedback and the model answers appear once it is graded.
+export interface QuizAttempt {
+  id: string;
+  sectionId: string;
+  chapterTitle: string;
+  status: QuizStatus;
+  correct: number | null;
+  partly: number | null;
+  total: number;
+  submittedAt: string | null;
+  gradedAt: string | null;
+  teacherNote: string | null;
+  attemptsLeft: number;
+  items: Array<{
+    questionId: string;
+    question: string;
+    answer: string | null;
+    verdict: QuizVerdict | null;
+    feedback: string | null;
+    answerKey: string | null;
+    byTeacher: boolean;
+  }>;
 }

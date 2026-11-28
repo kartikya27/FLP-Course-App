@@ -116,6 +116,10 @@ const envSchema = z
     // App versions older than this are asked to update (e.g. 1.1); where the update is.
     MIN_APP_VERSION: optional(z.string().regex(/^\d+(\.\d+){0,2}$/, 'MIN_APP_VERSION looks like 1.2 or 1.2.3')),
     APP_UPDATE_URL: optional(z.url()),
+    // Claude (Anthropic API) writes chapter quiz questions and marks students' answers. Without a
+    // key, staff write questions and mark answers themselves.
+    ANTHROPIC_API_KEY: optional(z.string()),
+    QUIZ_AI_MODEL: optional(z.string()),
     // Played for every video lesson outside production until Bunny Stream is configured.
     SAMPLE_VIDEO_URL: z.url().default('https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8'),
   })

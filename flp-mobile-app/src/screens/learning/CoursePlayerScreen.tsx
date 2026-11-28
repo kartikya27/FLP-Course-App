@@ -8,13 +8,14 @@ import {
   MessageCircleQuestion,
   PlayCircle,
   RotateCcw,
+  Sparkles,
   Trophy,
   type LucideIcon,
 } from 'lucide-react-native';
 import { useEffect } from 'react';
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useCourse } from '../../api/hooks';
-import type { LessonSummary } from '../../api/types';
+import type { ChapterQuiz, LessonSummary } from '../../api/types';
 import { formatDuration, formatWhen } from '../../lib/format';
 import type { AppScreenProps } from '../../navigation/types';
 import { Button } from '../../ui/Button';
@@ -45,6 +46,53 @@ function QuickAction({ icon: Icon, label, onPress }: { icon: LucideIcon; label: 
 }
 
 // "Course running" page: progress, what's next, and the full curriculum.
+// The quiz after a chapter: locked until its lessons are done, then 3 questions the AI marks.
+function ChapterQuizRow({ quiz, onOpen }: { quiz: ChapterQuiz; onOpen: () => void }) {
+  const last = quiz.last;
+  let title = `Chapter quiz · ${quiz.questions} question${quiz.questions === 1 ? '' : 's'}`;
+  let meta = 'The AI checks your answers';
+  let action: string | null = 'Start';
+  if (!quiz.unlocked && !last) {
+    meta = "Finish this chapter's lessons to unlock it";
+    action = null;
+  } else if (last?.status === 'open') {
+    meta = 'You started this quiz';
+    action = 'Continue';
+  } else if (last?.status === 'grading') {
+    meta = 'Checking your answers…';
+    action = 'View';
+  } else if (last?.status === 'needs_review') {
+    meta = 'Waiting for your teacher to mark it';
+    action = 'View';
+  } else if (last?.status === 'graded') {
+    title = `Chapter quiz · ${last.correct}/${last.total} correct`;
+    meta = quiz.attemptsLeft ? `${quiz.attemptsLeft} more ${quiz.attemptsLeft === 1 ? 'try' : 'tries'} left` : 'No tries left';
+    action = 'Result';
+  }
+  const locked = action === null;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${title}. ${meta}`}
+      accessibilityState={{ disabled: locked }}
+      disabled={locked}
+      onPress={onOpen}
+      style={({ pressed }) => [styles.lesson, styles.quizRow, pressed && styles.pressed]}
+    >
+      {locked ? <Lock size={19} color={colors.muted} /> : <Sparkles size={20} color={colors.brandGreen} />}
+      <View style={styles.lessonBody}>
+        <Text style={[styles.lessonTitle, locked && styles.lessonLocked]}>{title}</Text>
+        <Text style={styles.lessonMeta}>{meta}</Text>
+      </View>
+      {action ? (
+        <View style={styles.nowPill}>
+          <Text style={styles.nowPillText}>{action}</Text>
+        </View>
+      ) : null}
+    </Pressable>
+  );
+}
+
 export function CoursePlayerScreen({ navigation, route }: AppScreenProps<'CoursePlayer'>) {
   const { slug } = route.params;
   const course = useCourse(slug);
@@ -245,6 +293,18 @@ export function CoursePlayerScreen({ navigation, route }: AppScreenProps<'Course
                 </Pressable>
               );
             })}
+            {section.quiz ? (
+              <ChapterQuizRow
+                quiz={section.quiz}
+                onOpen={() =>
+                  navigation.navigate('Quiz', {
+                    sectionId: section.id,
+                    chapterTitle: section.title,
+                    ...(section.quiz?.last ? { attemptId: section.quiz.last.id } : {}),
+                  })
+                }
+              />
+            ) : null}
           </View>
         );
       })}
@@ -254,6 +314,7 @@ export function CoursePlayerScreen({ navigation, route }: AppScreenProps<'Course
 
 const styles = StyleSheet.create({
   lessonLocked: { color: colors.muted },
+  quizRow: { backgroundColor: colors.brandGreenSoft, marginTop: 4 },
   fill: { flex: 1, backgroundColor: colors.background },
   loading: { flex: 1, padding: 20, backgroundColor: colors.background },
   content: { padding: 20, paddingBottom: 40 },

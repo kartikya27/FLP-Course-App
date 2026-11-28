@@ -3,6 +3,7 @@ import {
   BookOpen,
   CalendarClock,
   ClipboardCheck,
+  FileCheck2,
   GraduationCap,
   LayoutDashboard,
   LogOut,
@@ -11,12 +12,13 @@ import {
   Radio,
   Receipt,
   Settings,
+  Sparkles,
   Tags,
   Users,
   type LucideIcon,
 } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router'
-import { useStaffBatches } from '@/api/hooks'
+import { useQuizReports, useStaffBatches } from '@/api/hooks'
 import { useAuth } from '@/auth/AuthProvider'
 import { Logo } from '@/components/Logo'
 import { Toaster } from '@/components/ui/sonner'
@@ -69,6 +71,9 @@ export function AppLayout() {
   const isAdmin = status === 'admin'
   const batches = useStaffBatches()
   const unread = (batches.data ?? []).reduce((n, b) => n + (b.unreadCount ?? 0), 0)
+  // Chapter quiz reports waiting for the teacher.
+  const quizCounts = useQuizReports('todo').data?.counts
+  const quizTodo = quizCounts ? quizCounts.needsReview + quizCounts.unreviewed : 0
 
   const groups: Array<{ title: string; items: NavItem[] }> = isAdmin
     ? [
@@ -80,6 +85,7 @@ export function AppLayout() {
             { to: '/attendance', label: 'Attendance', icon: ClipboardCheck },
             { to: '/batches', label: 'Batches', icon: MessagesSquare, badge: unread },
             { to: '/doubts', label: 'Doubts', icon: MessageCircleQuestion },
+            { to: '/quiz-reports', label: 'Quiz reports', icon: FileCheck2, badge: quizTodo },
             { to: '/notifications', label: 'Notifications', icon: Bell },
           ],
         },
@@ -88,6 +94,7 @@ export function AppLayout() {
           items: [
             { to: '/courses', label: 'Courses', icon: BookOpen },
             { to: '/categories', label: 'Categories', icon: Tags },
+            { to: '/quizzes', label: 'Chapter quizzes', icon: Sparkles },
             { to: '/teachers', label: 'Teachers', icon: GraduationCap },
           ],
         },
@@ -109,6 +116,8 @@ export function AppLayout() {
             { to: '/live-classes', label: 'My classes', icon: Radio },
             { to: '/attendance', label: 'Attendance', icon: ClipboardCheck },
             { to: '/doubts', label: 'Doubts', icon: MessageCircleQuestion },
+            { to: '/quiz-reports', label: 'Quiz reports', icon: FileCheck2, badge: quizTodo },
+            { to: '/quizzes', label: 'Chapter quizzes', icon: Sparkles },
           ],
         },
         { title: 'Account', items: [{ to: '/settings', label: 'Settings', icon: Settings }] },

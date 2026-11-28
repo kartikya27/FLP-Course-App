@@ -3,18 +3,17 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
 import {
-  batches,
   courseSections,
   courses,
   doubtReplies,
   doubts,
   lessons,
   profiles,
-  teachers,
   type Profile,
 } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
 import { activeCourseEnrollment } from '../access/access.repo.js';
+import { taughtCourseIds, teachesCourse } from '../access/teaching.js';
 import { publicAuthor } from './display-name.js';
 
 const PAGE_SIZE = 20;
@@ -32,23 +31,6 @@ const doubtItemSchema = z.object({
   lastActivityAt: z.date(),
 });
 
-// The courses a teacher teaches: as the course's teacher, or as teacher of a batch on it.
-const taughtCourseIds = (profileId: string) => sql`(
-  select c.id from ${courses} c join ${teachers} t on t.id = c.teacher_id
-    where t.profile_id = ${profileId} and t.status = 'active'
-  union
-  select b.course_id from ${batches} b join ${teachers} t on t.id = b.teacher_id
-    where t.profile_id = ${profileId} and t.status = 'active' and b.course_id is not null
-)`;
-
-async function teachesCourse(db: Db, profile: Profile, courseId: string): Promise<boolean> {
-  if (profile.role !== 'teacher') return false;
-  const [row] = await db
-    .select({ id: courses.id })
-    .from(courses)
-    .where(and(eq(courses.id, courseId), sql`${courses.id} in ${taughtCourseIds(profile.id)}`));
-  return Boolean(row);
-}
 
 // Who may read a course's Q&A: its students, its teachers and the admin. Returns whether this
 // person answers as FLP staff.

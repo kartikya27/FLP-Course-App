@@ -4,7 +4,11 @@ import { HomeRoute } from '@/components/HomeRoute'
 import { AdminOnly, RequireStaff } from '@/components/RequireStaff'
 import { AttendancePage } from '@/pages/AttendancePage'
 import { BatchDetailPage } from '@/pages/BatchDetailPage'
+import { ChapterQuizPage } from '@/pages/ChapterQuizPage'
 import { ClassAttendancePage } from '@/pages/ClassAttendancePage'
+import { QuizReportPage } from '@/pages/QuizReportPage'
+import { QuizReportsPage } from '@/pages/QuizReportsPage'
+import { QuizzesPage } from '@/pages/QuizzesPage'
 import { BatchesPage } from '@/pages/BatchesPage'
 import { CategoriesPage } from '@/pages/CategoriesPage'
 import { CourseEditorPage } from '@/pages/CourseEditorPage'
@@ -34,6 +38,10 @@ export const appRoutes: RouteObject[] = [
           { path: 'live-classes', element: <LiveClassesPage /> },
           { path: 'attendance', element: <AttendancePage /> },
           { path: 'attendance/:id', element: <ClassAttendancePage /> },
+          { path: 'quizzes', element: <QuizzesPage /> },
+          { path: 'quizzes/chapters/:id', element: <ChapterQuizPage /> },
+          { path: 'quiz-reports', element: <QuizReportsPage /> },
+          { path: 'quiz-reports/:id', element: <QuizReportPage /> },
           { path: 'batches', element: <BatchesPage /> },
           { path: 'batches/:id', element: <BatchDetailPage /> },
           { path: 'settings', element: <SettingsPage /> },

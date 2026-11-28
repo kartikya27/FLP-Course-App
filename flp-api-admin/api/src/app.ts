@@ -21,6 +21,8 @@ import { adminStudentsRoutes } from './modules/admin/students.admin.routes.js';
 import { authRoutes, type CodeLogin, type DemoLogin } from './modules/auth/auth.routes.js';
 import { appConfigRoutes, type AppConfig } from './modules/app-config/app-config.routes.js';
 import type { Mailer } from './modules/messaging/messaging.js';
+import type { QuizAi } from './modules/quiz/quiz-ai.js';
+import { quizRoutes } from './modules/quiz/quiz.routes.js';
 import type { DeleteAuthUser, ProvisionAuthUser } from './modules/auth/demo-auth.js';
 import { adminDeleteRoutes } from './modules/admin/delete.admin.routes.js';
 import { attendanceRoutes } from './modules/attendance/attendance.routes.js';
@@ -67,6 +69,8 @@ export interface BuildAppOptions {
   adminPanelUrl?: string;
   // Support contacts and the minimum app version (GET /v1/app/config).
   appConfig?: AppConfig;
+  // Claude writes chapter quiz questions and marks answers; omitted without ANTHROPIC_API_KEY.
+  quizAi?: QuizAi;
   // Creates auth users for demo logins and admin-added students; omitted when it can't (503).
   provisionAuthUser?: ProvisionAuthUser;
   // Removes logins when an admin deletes a student or teacher; omitted when it can't (503).
@@ -168,6 +172,7 @@ export async function buildApp(opts: BuildAppOptions) {
   await app.register(batchesStaffRoutes, { db: opts.db, zoomApi: opts.zoomApi });
   await app.register(batchesStudentRoutes, { db: opts.db });
   await app.register(attendanceRoutes, { db: opts.db });
+  await app.register(quizRoutes, { db: opts.db, ai: opts.quizAi });
 
   return app;
 }

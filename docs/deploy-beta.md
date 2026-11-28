@@ -298,6 +298,18 @@ Then log in from the app with a real number. If a code doesn't arrive, the API l
 
 `SUPPORT_EMAIL`, `SUPPORT_PHONE`, `SUPPORT_WHATSAPP`, `SUPPORT_WEBSITE` and `SUPPORT_HOURS` fill the app's Help page without a new app build. `MIN_APP_VERSION` (e.g. `1.1`) makes older app builds show "Please update the app", with a button to `APP_UPDATE_URL`.
 
+## 6d. AI chapter quizzes (Claude)
+
+1. console.anthropic.com → **API keys** → Create key. Add billing: each question batch and each marked quiz is one short request.
+2. On the API server set `ANTHROPIC_API_KEY=<key>` and redeploy. The "Services" log line shows `quizAi: "claude-opus-5-5"`.
+3. Admin panel → **Chapter quizzes** → a chapter:
+   - Write a short **chapter description**.
+   - Press **Write with AI**.
+   - Read the questions and fix or hide any you don't like. Students get 3 at random.
+4. Students who finish the chapter see its quiz in the app. Reports arrive under **Quiz reports**.
+
+Without a key the feature still works by hand: staff add questions, and every answer waits for the teacher to mark.
+
 ## 7. Android app (beta)
 
 The app must talk to the HTTPS API: release builds block plain `http`.
