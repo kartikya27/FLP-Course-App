@@ -38,7 +38,7 @@ describe('AboutScreen', () => {
   it('shows the brand and the version', async () => {
     await renderWithQuery(<AboutScreen {...screenProps(undefined, navigationStub())} />);
 
-    expect(screen.getByLabelText('FLP Worldwide')).toBeOnTheScreen();
+    expect(screen.getByLabelText('FLP Worldwides')).toBeOnTheScreen();
     expect(screen.getByText(`Version ${APP_VERSION}`)).toBeOnTheScreen();
   });
 });

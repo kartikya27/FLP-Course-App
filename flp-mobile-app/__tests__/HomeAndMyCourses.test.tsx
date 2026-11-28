@@ -28,7 +28,7 @@ describe('HomeScreen', () => {
     await renderWithQuery(<HomeScreen {...screenProps(undefined, navigation)} />);
 
     expect(await screen.findByText('Hi, Asha')).toBeOnTheScreen();
-    expect(screen.getByLabelText('FLP Worldwide')).toBeOnTheScreen();
+    expect(screen.getByLabelText('FLP Worldwides')).toBeOnTheScreen();
     expect(await screen.findByText('Reels workshop')).toBeOnTheScreen();
     expect(screen.getByText('Continue learning')).toBeOnTheScreen();
     await fireEvent.press(await screen.findByRole('button', { name: 'Nutrition Basics' }));

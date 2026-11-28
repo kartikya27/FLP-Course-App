@@ -62,7 +62,8 @@ export const LETTERS = [
   },
 ] as const;
 
-// "WORLDWIDE" is a transparent cut-out of the artwork (worldwide.png, 2× this size).
+// "WORLDWIDES" is a transparent cut-out of the artwork (worldwides.png, 2× this size): the original
+// letters plus an S, spread over the same width under "FLP".
 export const WORLDWIDE = { x: 614, y: 741, width: 534, height: 66 } as const;
 
 // Position of a piece inside the lockup, in points, for a lockup drawn `scale` points per unit.

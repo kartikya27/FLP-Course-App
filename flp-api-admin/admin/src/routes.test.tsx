@@ -52,7 +52,7 @@ describe('app routes', () => {
     for (const name of ['Dashboard', 'Courses', 'Live classes', 'Students', 'Orders', 'Doubts']) {
       expect(await screen.findByRole('link', { name: new RegExp(name) })).toBeInTheDocument()
     }
-    expect(screen.getByRole('img', { name: 'FLP Worldwide' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'FLP Worldwides' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Log out' })).toBeInTheDocument()
   })
 })

@@ -2,7 +2,7 @@ import { Image, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-n
 import Svg, { Path, Rect } from 'react-native-svg';
 import { BRAND, LETTERS, LOCKUP, MARK, QUADRANTS, SQUARE, SQUARES, WORLDWIDE, place } from './geometry';
 
-const worldwide = require('./worldwide.png');
+const worldwide = require('./worldwides.png');
 
 // The FLP mark alone (four corners and the green squares).
 export function FlpMark({ size }: { size: number }) {
@@ -26,7 +26,7 @@ function MarkShapes() {
   );
 }
 
-// Full lockup: mark, "FLP" and "WORLDWIDE". Set the height; the width follows.
+// Full lockup: mark, "FLP" and "WORLDWIDES". Set the height; the width follows.
 export function FlpLogo({ height, style }: { height: number; style?: StyleProp<ViewStyle> }) {
   const scale = height / LOCKUP.height;
   const width = LOCKUP.width * scale;
@@ -35,7 +35,7 @@ export function FlpLogo({ height, style }: { height: number; style?: StyleProp<V
     <View
       accessible
       accessibilityRole="image"
-      accessibilityLabel="FLP Worldwide"
+      accessibilityLabel="FLP Worldwides"
       style={[{ width, height }, style]}
     >
       <Svg

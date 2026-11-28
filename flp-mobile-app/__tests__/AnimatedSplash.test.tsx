@@ -20,10 +20,10 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-test('shows the FLP Worldwide logo', async () => {
+test('shows the FLP Worldwides logo', async () => {
   await render(<AnimatedSplash ready={false} onFinish={jest.fn()} />);
 
-  expect(screen.getByLabelText('FLP Worldwide')).toBeOnTheScreen();
+  expect(screen.getByLabelText('FLP Worldwides')).toBeOnTheScreen();
 });
 
 test('plays the whole intro and holds the logo 2 seconds, even when the app is ready at once', async () => {

@@ -22,5 +22,5 @@ test('starts on the loading screen, under the FLP splash', async () => {
   await render(<App />);
 
   expect(screen.getByLabelText('Loading')).toBeOnTheScreen();
-  expect(screen.getByLabelText('FLP Worldwide')).toBeOnTheScreen();
+  expect(screen.getByLabelText('FLP Worldwides')).toBeOnTheScreen();
 });

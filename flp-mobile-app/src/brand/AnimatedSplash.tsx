@@ -14,7 +14,7 @@ import {
   place,
 } from './geometry';
 
-const worldwide = require('./worldwide.png');
+const worldwide = require('./worldwides.png');
 
 // Timeline (ms). The intro plays in full (about 2.3 s), the finished logo then stays on screen for
 // SPLASH_HOLD_MS, and the splash waits for the session before fading out.
@@ -126,7 +126,7 @@ export function AnimatedSplash({ ready, onFinish }: { ready: boolean; onFinish: 
       <View
         accessible
         accessibilityRole="image"
-        accessibilityLabel="FLP Worldwide"
+        accessibilityLabel="FLP Worldwides"
         style={{ width: lockupWidth, height: LOCKUP.height * scale }}
       >
         <Animated.View
