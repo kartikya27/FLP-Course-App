@@ -93,31 +93,55 @@ Hosting:
 - Android blocks screenshots while a video or PDF is showing.
 - Live classes show only to students with access; 2-second splash hold. Database migration `0004`.
 
+**2026-11-28 (a7f39c9):** teachers answer doubts and never see student numbers; the app's env points at the live API.
+
+**2026-11-28: login codes, email, and the endpoints the app was missing.**
+- The API sends login codes itself:
+  - Students get theirs on **WhatsApp** (Meta Cloud API, direct) with **SMS** (Zoho CPaaS) as the fallback.
+  - Admins and teachers get theirs by **email** (Zoho CPaaS).
+  - Codes are hashed, single-use, 10 minutes, 30 s between sends, 5 an hour, 5 tries.
+  - New table `login_codes`, migration **`0006`**.
+  - All switched on by env keys (deploy guide §6c). The demo code `123456` keeps working while `DEMO_OTP_CODE` is set.
+  - Routes: `POST /v1/auth/otp/send|verify` and `POST /v1/auth/email-code/send|verify`. `/v1/auth/options` adds `otpLogin`, `otpChannels` and `emailLogin`.
+  - Tokens are signed with `AUTH_TOKEN_SECRET` (issuer `flp`) and work on production.
+- Emails (Zoho CPaaS): payment receipts (when the student has an email), a teacher welcome email, staff login codes.
+- `DELETE /v1/me`:
+  - Without payments, everything about the student is removed.
+  - With payments, the orders stay under a nameless, blocked profile (Supabase soft-delete frees the number).
+- `GET /v1/courses/:slug` has `teacher` (name, headline, bio, photo). `GET /v1/my/orders` has `courseSlug` / `liveClassId`.
+- `GET /v1/app/config` (public): support contacts and `minAppVersion` from env.
+- App 1.1 (versionCode 2):
+  - Logs in through the API's codes ("Sent on WhatsApp", "Get the code by SMS instead") and still works with an older API.
+  - Account → **Delete account** (asks twice).
+  - Teacher card with photo and bio; purchases open their course or class.
+  - Help contacts come from the API; "Please update the app" below `MIN_APP_VERSION`.
+- Admin panel: **Email me a login code** on the login page when email is on.
+
 ## 4. What is pending
 
-**Work in progress, not committed when this was written.** Uncommitted changes in `flp-api-admin` add teacher access: batches staff routes, doubts display names, admin ChatPanel/BatchDetail/Doubts pages, and `api/test/teacher-access.test.ts`. Check `git status` and `git diff` first, finish it, run the tests, then commit.
-
 **For the owner to set up:**
-- Zoom keys: Server-to-Server OAuth, webhook secret, Meeting SDK. Cloud recording needs a paid Zoom plan.
-- Hosted Supabase database: apply migration `0004` before deploying the new API.
+- Hosted Supabase database: run the migrations before deploying this API. `db:migrate` applies every pending one (`0004`–`0006`; `0006` adds login codes): `DATABASE_URL='…:5432/postgres' npm run db:migrate -w api` from `flp-api-admin`.
+- Then push `main` and redeploy the API on Hostinger and the admin panel on Vercel.
+- WhatsApp, SMS and email keys (deploy guide §6c):
+  - Meta: Phone number ID, a permanent System User token, and an approved **authentication** template with a copy-code button.
+  - Zoho CPaaS: SMS key, sender and DLT template; email key and a verified domain.
+  - Paste them into Hostinger. `AUTH_TOKEN_SECRET` is already in `.env.hostinger`.
+- Local `api/.env` has `ZOOM_CLIENT_ID`/`ZOOM_CLIENT_SECRET` but an empty `ZOOM_ACCOUNT_ID`, so the local API refuses to start. Fill it in or blank the other two.
+- Zoom keys: Server-to-Server OAuth, webhook secret, Meeting SDK. Cloud recording needs a paid Zoom plan. They are commented out in `.env.hostinger`, so on the live server classes get no Zoom meeting and a teacher's **Start class** answers "no Zoom meeting created by FLP".
 - Hostinger environment:
   - Set `CORS_ORIGINS` to the real admin panel address. The template still says `REPLACE-WITH-YOUR-VERCEL-ADDRESS`.
   - Set `BUNNY_STREAM_LIBRARY_ID` and `BUNNY_STREAM_API_KEY` so video uploads work.
   - Redeploy the API and the admin panel after the latest pushes.
 - Bunny: token auth is OFF and the library blocks requests without an allowed Referer. Local `.env` uses `BUNNY_STREAM_REFERER=https://iframe.mediadelivery.net/` as a stopgap. The better fix is to turn token auth ON.
 - Razorpay test keys exist only in local `api/.env`; in `.env.hostinger` they are commented out.
-- Support contacts in `flp-mobile-app/src/config/app.ts` → `SUPPORT` (email, phone, WhatsApp, website, hours) are empty. The Help page hides empty ones.
+- Support contacts: set `SUPPORT_*` on the API (no app build needed). `flp-mobile-app/src/config/app.ts` → `SUPPORT` is only the fallback. The Help page hides empty ones.
 - Keep `APP_VERSION` in that file the same as `versionName` in `android/app/build.gradle`.
 
 **Not yet tested:**
 - A real upload from the admin panel to Bunny.
 - The redesigned mobile screens on a device or emulator.
 
-**API endpoints the app still needs:**
-1. `DELETE /v1/me` (account deletion). Google Play requires it, and the app has no button for it yet.
-2. A `teacher` object (photo, headline) on `GET /v1/courses/:slug`.
-3. `courseSlug` / `liveClassId` on each item in `GET /v1/my/orders`, so a purchase can open its course or class.
-4. Optional: `GET /v1/my/orders/:id/receipt`, and `GET /v1/app/config` for support contacts and a minimum app version.
+**Not built yet:** a downloadable receipt (`GET /v1/my/orders/:id/receipt`); students get an emailed receipt instead when they have an email. Real WhatsApp/Zoho sends are only tested against the documented request formats, not live accounts.
 
 **Later phases** (from the spec): an in-app Zoom SDK instead of the Zoom link, Play Store release (check Google Play billing rules for India), and iOS.
 

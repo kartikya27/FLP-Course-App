@@ -18,15 +18,28 @@ type Props = NativeStackScreenProps<AuthStackParamList, 'Otp'>;
 
 const clock = (s: number) => `0:${String(s).padStart(2, '0')}`;
 
+const sentWords = { whatsapp: 'Sent on WhatsApp to ', sms: 'Sent by SMS to ', demo: 'Sent to ' } as const;
+
+// The API's own message (e.g. "Please wait 20 seconds…"), or a plain one when it can't be reached.
+const apiMessage = (err: unknown, fallback: string) =>
+  err instanceof ApiError && err.status !== 0 ? err.message : fallback;
+
 export function OtpScreen({ route, navigation }: Props) {
   const { phone } = route.params;
   const refreshProfile = useSession(s => s.refreshProfile);
   const demoOtp = useSession(s => s.demoOtp);
+  const apiOtp = useSession(s => s.apiOtp);
+  const otpChannels = useSession(s => s.otpChannels);
   const demoLogin = useSession(s => s.demoLogin);
+  const codeLogin = useSession(s => s.codeLogin);
+  const sendLoginCode = useSession(s => s.sendLoginCode);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
-  const [cooldown, setCooldown] = useState(RESEND_SECONDS);
+  const [resending, setResending] = useState(false);
+  // Where the API sent the latest code; changes when the student asks for SMS instead.
+  const [channel, setChannel] = useState(route.params.channel);
+  const [cooldown, setCooldown] = useState(route.params.resendInSeconds ?? RESEND_SECONDS);
   // Guards against a second verify while one is running (auto-submit, then a tap on Verify).
   const inFlight = useRef(false);
   // Set once a code is accepted; the session then moves the student on from this screen.
@@ -43,12 +56,12 @@ export function OtpScreen({ route, navigation }: Props) {
     setError(null);
     setVerifying(true);
     try {
-      if (demoOtp) {
+      if (apiOtp || demoOtp) {
         try {
-          await demoLogin(phone, entered);
+          await (apiOtp ? codeLogin : demoLogin)(phone, entered);
           accepted.current = true;
         } catch (err) {
-          setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.');
+          setError(apiMessage(err, 'Something went wrong. Please try again.'));
         }
         return;
       }
@@ -74,10 +87,24 @@ export function OtpScreen({ route, navigation }: Props) {
     }
   }
 
-  async function resend() {
-    setCooldown(RESEND_SECONDS);
+  async function resend(next: 'whatsapp' | 'sms' | undefined = channel === 'demo' ? undefined : channel) {
     setError(null);
     setCode('');
+    if (apiOtp) {
+      if (resending) return;
+      setResending(true);
+      try {
+        const sent = await sendLoginCode(phone, next);
+        setChannel(sent.channel);
+        setCooldown(sent.resendInSeconds);
+      } catch (err) {
+        setError(apiMessage(err, 'Could not resend the OTP. Please try again.'));
+      } finally {
+        setResending(false);
+      }
+      return;
+    }
+    setCooldown(RESEND_SECONDS);
     if (demoOtp) return;
     try {
       const { error: otpError } = await supabase.auth.signInWithOtp({ phone });
@@ -92,11 +119,11 @@ export function OtpScreen({ route, navigation }: Props) {
       compact
       onBack={() => navigation.goBack()}
       heroTitle="Almost there"
-      heroSubtitle="Check your messages for the code."
+      heroSubtitle={channel === 'whatsapp' ? 'Check WhatsApp for the code.' : 'Check your messages for the code.'}
       title="Enter the code"
       subtitle={
         <View style={styles.sentRow}>
-          <Text style={styles.sentText}>Sent to </Text>
+          <Text style={styles.sentText}>{sentWords[channel ?? 'demo']}</Text>
           <Text style={styles.phone}>{formatPhone(phone)}</Text>
           <Pressable
             accessibilityRole="button"
@@ -109,7 +136,7 @@ export function OtpScreen({ route, navigation }: Props) {
         </View>
       }
     >
-      {demoOtp ? <AuthNote>Demo mode: no SMS is sent.</AuthNote> : null}
+      {channel === 'demo' || (demoOtp && !apiOtp) ? <AuthNote>Demo mode: no SMS is sent.</AuthNote> : null}
       <OtpInput
         value={code}
         onChange={next => {
@@ -134,9 +161,25 @@ export function OtpScreen({ route, navigation }: Props) {
       />
       <View style={styles.resendRow}>
         <Text style={styles.muted}>Didn't get it?</Text>
-        <Button title="Resend OTP" variant="ghost" size="sm" onPress={resend} disabled={cooldown > 0} />
+        <Button
+          title="Resend OTP"
+          variant="ghost"
+          size="sm"
+          onPress={() => resend()}
+          disabled={cooldown > 0 || resending}
+        />
         {cooldown > 0 ? <Text style={styles.muted}>in {clock(cooldown)}</Text> : null}
       </View>
+      {apiOtp && channel === 'whatsapp' && otpChannels.includes('sms') ? (
+        <Button
+          title="Get the code by SMS instead"
+          variant="ghost"
+          size="sm"
+          onPress={() => resend('sms')}
+          disabled={cooldown > 0 || resending}
+          style={styles.smsInstead}
+        />
+      ) : null}
     </AuthLayout>
   );
 }
@@ -150,4 +193,5 @@ const styles = StyleSheet.create({
   verify: { marginTop: 24 },
   resendRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginTop: 14, gap: 2 },
   muted: { fontSize: 14, color: colors.muted },
+  smsInstead: { alignSelf: 'center', marginTop: 2 },
 });

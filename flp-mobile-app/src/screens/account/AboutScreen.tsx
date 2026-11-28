@@ -1,7 +1,8 @@
 import { BookOpen, Globe, MessageCircleQuestion, Radio, Users, type LucideIcon } from 'lucide-react-native';
 import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { FlpLogo } from '../../brand/FlpLogo';
-import { APP_VERSION, SUPPORT } from '../../config/app';
+import { useSupport } from '../../api/hooks';
+import { APP_VERSION } from '../../config/app';
 import type { AppScreenProps } from '../../navigation/types';
 import { ListRow } from '../../ui/ListRow';
 import { colors, radius, shadow } from '../../ui/theme';
@@ -14,6 +15,7 @@ const OFFERS: Array<{ icon: LucideIcon; title: string; text: string }> = [
 ];
 
 export function AboutScreen(_props: AppScreenProps<'About'>) {
+  const SUPPORT = useSupport();
   return (
     <ScrollView style={styles.fill} contentContainerStyle={styles.content}>
       <View style={styles.brand}>

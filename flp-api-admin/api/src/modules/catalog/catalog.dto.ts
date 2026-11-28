@@ -20,6 +20,10 @@ export const progressSchema = z.object({ completedLessons: z.number().int(), tot
 
 export const courseDetailSchema = courseCardSchema.extend({
   description: z.string(),
+  // The course's teacher, when one is assigned (instructorName is the display name either way).
+  teacher: z
+    .object({ name: z.string(), headline: z.string(), bio: z.string(), photoUrl: z.string().nullable() })
+    .nullable(),
   expiresAt: z.date().nullable(),
   progress: progressSchema.nullable(),
   sections: z.array(

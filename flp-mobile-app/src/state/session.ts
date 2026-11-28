@@ -16,9 +16,24 @@ export type SessionStatus =
   | 'ready'
   | 'unavailable';
 
-interface DemoLoginResponse {
+interface TokenLoginResponse {
   accessToken: string;
   profile: ProfileDto;
+}
+
+export type OtpChannel = 'whatsapp' | 'sms';
+
+// Where a login code went. demo: nowhere; the demo code works.
+export interface CodeSent {
+  channel: OtpChannel | 'demo';
+  resendInSeconds: number;
+}
+
+interface AuthOptions {
+  demoOtp?: boolean;
+  // Newer APIs: phone login goes through /v1/auth/otp/send and /verify.
+  otpLogin?: boolean;
+  otpChannels?: OtpChannel[];
 }
 
 interface SessionState {
@@ -26,6 +41,11 @@ interface SessionState {
   profile: ProfileDto | null;
   // The API offers demo OTP login (spec FR-A8): no SMS, a fixed code.
   demoOtp: boolean;
+  // The API sends and checks login codes itself (WhatsApp or SMS, or the demo code). Older APIs
+  // only offer the demo code through /v1/auth/demo-otp; without either, Supabase sends the SMS.
+  apiOtp: boolean;
+  // How the API sends codes, first choice first. Empty when only the demo code works.
+  otpChannels: OtpChannel[];
   // Why the student was signed out, shown on the login screen (e.g. signed in on another phone).
   signOutReason: string | null;
   // Makes this phone the account's current one (a student's other phones are signed out).
@@ -35,6 +55,12 @@ interface SessionState {
   loadAuthOptions(): Promise<void>;
   // Throws ApiError (e.g. INVALID_OTP) so the OTP screen can show the API's message.
   demoLogin(phone: string, code: string): Promise<void>;
+  // Asks the API to send a login code (apiOtp). Throws ApiError, e.g. CODE_COOLDOWN.
+  sendLoginCode(phone: string, channel?: OtpChannel): Promise<CodeSent>;
+  // Logs in with a code the API sent (or the demo code). Throws ApiError like demoLogin.
+  codeLogin(phone: string, code: string): Promise<void>;
+  // Deletes the student's account on the server, then signs out here. Throws ApiError.
+  deleteAccount(): Promise<void>;
   // Never throws: failures end in 'signedOut' (session rejected) or 'unavailable' (anything else).
   refreshProfile(): Promise<void>;
   setProfile(profile: ProfileDto): void;
@@ -47,6 +73,19 @@ function statusFor(profile: ProfileDto): SessionStatus {
   return 'ready';
 }
 
+// Keeps a token the API issued (demo code or a code it sent), then makes this phone the
+// student's one phone before anything else loads.
+async function tokenLogin(path: string, phone: string, code: string) {
+  const result = await apiFetch<TokenLoginResponse>(path, {
+    method: 'POST',
+    body: JSON.stringify({ phone, code }),
+  });
+  setDemoToken(result.accessToken);
+  useSession.setState({ profile: result.profile, signOutReason: null });
+  await useSession.getState().claimDevice();
+  useSession.setState({ status: statusFor(result.profile) });
+}
+
 async function clearLocalLogin() {
   clearDemoToken();
   clearDeviceSession();
@@ -57,6 +96,8 @@ export const useSession = create<SessionState>()((set, get) => ({
   status: 'loading',
   profile: null,
   demoOtp: false,
+  apiOtp: false,
+  otpChannels: [],
   signOutReason: null,
   claimDevice: async () => {
     const result = await apiFetch<{ sessionId: string; userId: string }>('/v1/me/device-session', {
@@ -77,22 +118,29 @@ export const useSession = create<SessionState>()((set, get) => ({
   },
   loadAuthOptions: async () => {
     try {
-      const options = await apiFetch<{ demoOtp?: boolean }>('/v1/auth/options');
-      set({ demoOtp: Boolean(options?.demoOtp) });
+      const options = await apiFetch<AuthOptions>('/v1/auth/options');
+      set({
+        demoOtp: Boolean(options?.demoOtp),
+        apiOtp: Boolean(options?.otpLogin),
+        otpChannels: Array.isArray(options?.otpChannels) ? options.otpChannels : [],
+      });
     } catch {
-      set({ demoOtp: false });
+      set({ demoOtp: false, apiOtp: false, otpChannels: [] });
     }
   },
-  demoLogin: async (phone, code) => {
-    const result = await apiFetch<DemoLoginResponse>('/v1/auth/demo-otp', {
+  demoLogin: (phone, code) => tokenLogin('/v1/auth/demo-otp', phone, code),
+  sendLoginCode: async (phone, channel) => {
+    const sent = await apiFetch<CodeSent>('/v1/auth/otp/send', {
       method: 'POST',
-      body: JSON.stringify({ phone, code }),
+      body: JSON.stringify(channel ? { phone, channel } : { phone }),
     });
-    setDemoToken(result.accessToken);
-    set({ profile: result.profile, signOutReason: null });
-    // This phone becomes the student's one phone before anything else loads.
-    await get().claimDevice();
-    set({ status: statusFor(result.profile) });
+    return { channel: sent.channel, resendInSeconds: sent.resendInSeconds ?? 30 };
+  },
+  codeLogin: (phone, code) => tokenLogin('/v1/auth/otp/verify', phone, code),
+  deleteAccount: async () => {
+    await apiFetch('/v1/me', { method: 'DELETE' });
+    await clearLocalLogin();
+    set({ profile: null, status: 'signedOut', signOutReason: 'Your account was deleted.' });
   },
   refreshProfile: async () => {
     try {

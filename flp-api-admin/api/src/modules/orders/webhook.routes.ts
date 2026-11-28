@@ -3,7 +3,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { Db } from '../../db/client.js';
 import { orders } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
-import { markOrderFailed, markOrderPaid, notifyOrderPaid } from './orders.service.js';
+import { markOrderFailed, markOrderPaid, notifyOrderPaid, emailReceipt } from './orders.service.js';
 import type { PaymentsProvider } from './razorpay.js';
 
 interface PaymentEntity {
@@ -60,7 +60,11 @@ export const razorpayWebhookRoutes: FastifyPluginAsync<{ db: Db; payments?: Paym
         method: typeof payment.method === 'string' ? payment.method : null,
         raw: event,
       });
-      if (paid) await notifyOrderPaid(db, app.notifier, paid);
+      if (paid) {
+        await notifyOrderPaid(db, app.notifier, paid);
+        // The receipt email doesn't hold up the answer.
+        void emailReceipt(db, app.mailer, request.log, paid);
+      }
     } else if (event.event === 'payment.failed') {
       await markOrderFailed(db, order.id);
     }

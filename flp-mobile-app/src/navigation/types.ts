@@ -4,7 +4,8 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 export type AuthStackParamList = {
   Phone: undefined;
-  Otp: { phone: string };
+  // channel: where the API sent the code (absent when Supabase sent the SMS).
+  Otp: { phone: string; channel?: 'whatsapp' | 'sms' | 'demo'; resendInSeconds?: number };
 };
 
 export type TabParamList = {

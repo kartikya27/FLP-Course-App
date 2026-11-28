@@ -6,16 +6,26 @@ import type { Db } from '../../db/client.js';
 import { AppError } from '../../lib/errors.js';
 import type { TokenClaims, TokenVerifier } from '../../lib/token-verifier.js';
 
-// Demo OTP (spec FR-A8): the API issues its own access tokens for demo logins. They are accepted
-// only while demo OTP is enabled, which loadEnv refuses on production.
+// The API issues its own access tokens for two kinds of login:
+// - demo logins (spec FR-A8, issuer "flp-demo"): accepted only while a demo login is enabled,
+//   which loadEnv refuses on production;
+// - codes the API sent itself by WhatsApp, SMS or email (issuer "flp"), signed with
+//   AUTH_TOKEN_SECRET and accepted on production too.
 export const DEMO_ISSUER = 'flp-demo';
+export const API_ISSUER = 'flp';
 const AUDIENCE = 'authenticated';
 export const DEMO_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
+// Students stay signed in on their one phone; staff log in again every week.
+export const STUDENT_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
+export const STAFF_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60;
 
-export interface DemoAuth {
-  issueToken(user: { id: string; phone: string | null }): Promise<string>;
+export interface SignedTokens {
+  // Lifetime of a token when issueToken isn't given one.
+  ttlSeconds: number;
+  issueToken(user: { id: string; phone: string | null }, ttlSeconds?: number): Promise<string>;
   verifyToken: TokenVerifier;
 }
+export type DemoAuth = SignedTokens;
 
 const unauthenticated = () => new AppError(401, 'UNAUTHENTICATED', 'Please log in again');
 
@@ -26,22 +36,23 @@ export function secretsMatch(given: string, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export function createDemoAuth(opts: { secret: string }): DemoAuth {
+export function createSignedTokens(opts: { secret: string; issuer: string; ttlSeconds: number }): SignedTokens {
   const key = new TextEncoder().encode(opts.secret);
 
   return {
-    issueToken: (user) =>
+    ttlSeconds: opts.ttlSeconds,
+    issueToken: (user, ttlSeconds = opts.ttlSeconds) =>
       new SignJWT({ phone: user.phone ?? '', role: 'authenticated' })
         .setProtectedHeader({ alg: 'HS256' })
         .setSubject(user.id)
-        .setIssuer(DEMO_ISSUER)
+        .setIssuer(opts.issuer)
         .setAudience(AUDIENCE)
         .setIssuedAt()
-        .setExpirationTime(`${DEMO_TOKEN_TTL_SECONDS}s`)
+        .setExpirationTime(`${ttlSeconds}s`)
         .sign(key),
     async verifyToken(token) {
       try {
-        const { payload } = await jwtVerify(token, key, { issuer: DEMO_ISSUER, audience: AUDIENCE });
+        const { payload } = await jwtVerify(token, key, { issuer: opts.issuer, audience: AUDIENCE });
         if (!payload.sub) throw new Error('Token has no subject');
         const phone = typeof payload.phone === 'string' && payload.phone ? payload.phone : null;
         return { sub: payload.sub, phone, email: null } satisfies TokenClaims;
@@ -52,10 +63,20 @@ export function createDemoAuth(opts: { secret: string }): DemoAuth {
   };
 }
 
-// Sends demo tokens to the demo verifier (only when demo OTP is on) and everything else to Supabase.
+export function createDemoAuth(opts: { secret: string }): DemoAuth {
+  return createSignedTokens({ secret: opts.secret, issuer: DEMO_ISSUER, ttlSeconds: DEMO_TOKEN_TTL_SECONDS });
+}
+
+export function createApiAuth(opts: { secret: string }): SignedTokens {
+  return createSignedTokens({ secret: opts.secret, issuer: API_ISSUER, ttlSeconds: STUDENT_TOKEN_TTL_SECONDS });
+}
+
+// Sends demo tokens to the demo verifier (only while a demo login is on), the API's own tokens to
+// the API verifier (only when AUTH_TOKEN_SECRET is set) and everything else to Supabase.
 export function createCompositeVerifier(opts: {
   supabase: TokenVerifier;
   demo?: DemoAuth;
+  api?: SignedTokens;
 }): TokenVerifier {
   return async (token) => {
     let issuer: unknown;
@@ -65,6 +86,7 @@ export function createCompositeVerifier(opts: {
       throw unauthenticated();
     }
     if (opts.demo && issuer === DEMO_ISSUER) return opts.demo.verifyToken(token);
+    if (opts.api && issuer === API_ISSUER) return opts.api.verifyToken(token);
     return opts.supabase(token);
   };
 }
@@ -101,17 +123,21 @@ export function createSupabaseAuthUserProvisioner(supabase: SupabaseClient): Pro
 }
 
 // Removes a login (and, through the foreign key, the person's profile and everything that cascades).
-export type DeleteAuthUser = (id: string) => Promise<void>;
+// soft: the login stops working and its phone and email are freed, but the row stays, so the
+// profile and its payment records are kept (Supabase obfuscates the phone and email).
+export type DeleteAuthUser = (id: string, opts?: { soft?: boolean }) => Promise<void>;
 
 export function createLocalAuthUserRemover(db: Db): DeleteAuthUser {
-  return async (id) => {
+  return async (id, opts) => {
+    // The local stand-in table holds only the id, so a soft delete has nothing to clear.
+    if (opts?.soft) return;
     await db.execute(sql`delete from auth.users where id = ${id}`);
   };
 }
 
 export function createSupabaseAuthUserRemover(supabase: SupabaseClient): DeleteAuthUser {
-  return async (id) => {
-    const { error } = await supabase.auth.admin.deleteUser(id);
+  return async (id, opts) => {
+    const { error } = await supabase.auth.admin.deleteUser(id, Boolean(opts?.soft));
     if (error && error.status !== 404) {
       throw new AppError(502, 'UPSTREAM_ERROR', 'Could not remove the login. Please try again.');
     }

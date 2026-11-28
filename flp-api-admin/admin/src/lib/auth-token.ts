@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase'
 
-// Demo admin logins (local and demo servers) get their access token from the FLP API.
+// Logins through the FLP API (demo staff login, or a code emailed by the API) get their access
+// token from the API instead of Supabase.
 const KEY = 'flp.adminDemoToken'
 
 export function getDemoToken(): string | null {

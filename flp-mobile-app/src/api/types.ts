@@ -48,8 +48,17 @@ export interface LessonSummary {
   isCompleted: boolean;
 }
 
+export interface CourseTeacher {
+  name: string;
+  headline: string;
+  bio: string;
+  photoUrl: string | null;
+}
+
 export interface CourseDetail extends CourseCard {
   description: string;
+  // The course's teacher (absent from older APIs, null when none is assigned).
+  teacher?: CourseTeacher | null;
   expiresAt: string | null;
   progress: Progress | null;
   sections: Array<{ id: string; title: string; lessons: LessonSummary[] }>;
@@ -204,6 +213,9 @@ export interface Order {
   id: string;
   itemType: 'course' | 'live_class';
   itemTitle: string;
+  // Where the purchase opens (absent from older APIs; null once the item was removed).
+  courseSlug?: string | null;
+  liveClassId?: string | null;
   amountPaise: number;
   currency: string;
   status: 'created' | 'paid' | 'failed' | 'refunded';
@@ -241,4 +253,17 @@ export interface DoubtDetail extends DoubtItem {
   body: string;
   course: { id: string; title: string };
   replies: DoubtReply[];
+}
+
+// GET /v1/app/config: support contacts and the oldest app version still allowed.
+export interface AppConfig {
+  support: {
+    email: string | null;
+    phone: string | null;
+    whatsapp: string | null;
+    website: string | null;
+    hours: string | null;
+  };
+  minAppVersion: string | null;
+  updateUrl: string | null;
 }

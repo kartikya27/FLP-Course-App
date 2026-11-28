@@ -5,7 +5,7 @@ import type { Db } from '../../db/client.js';
 import { courses, liveClasses, orders, type Profile } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
 import { activeCourseEnrollment, hasLiveClassAccess } from '../access/access.repo.js';
-import { grantOrderItem, markOrderFailed, markOrderPaid, notifyOrderPaid } from './orders.service.js';
+import { grantOrderItem, markOrderFailed, markOrderPaid, notifyOrderPaid, emailReceipt } from './orders.service.js';
 import type { PaymentsProvider } from './razorpay.js';
 
 interface Item {
@@ -190,7 +190,11 @@ export const ordersRoutes: FastifyPluginAsyncZod<{ db: Db; payments?: PaymentsPr
       if (!row) throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found');
 
       const paid = await markOrderPaid(db, { order: row.order, razorpayPaymentId, raw: { source: 'verify' } });
-      if (paid) await notifyOrderPaid(db, app.notifier, paid);
+      if (paid) {
+        await notifyOrderPaid(db, app.notifier, paid);
+        // The receipt email doesn't hold up the answer.
+        void emailReceipt(db, app.mailer, request.log, paid);
+      }
       return {
         status: 'paid' as const,
         orderId: row.order.id,
@@ -211,6 +215,9 @@ export const ordersRoutes: FastifyPluginAsyncZod<{ db: Db; payments?: PaymentsPr
               id: z.uuid(),
               itemType: z.enum(['course', 'live_class']),
               itemTitle: z.string(),
+              // Where the purchase opens in the app (null once the item was removed).
+              courseSlug: z.string().nullable(),
+              liveClassId: z.uuid().nullable(),
               amountPaise: z.number().int(),
               currency: z.string(),
               status: z.enum(['created', 'paid', 'failed', 'refunded']),
@@ -226,6 +233,7 @@ export const ordersRoutes: FastifyPluginAsyncZod<{ db: Db; payments?: PaymentsPr
         .select({
           order: orders,
           courseTitle: courses.title,
+          courseSlug: courses.slug,
           liveClassTitle: liveClasses.title,
         })
         .from(orders)
@@ -237,6 +245,8 @@ export const ordersRoutes: FastifyPluginAsyncZod<{ db: Db; payments?: PaymentsPr
         id: r.order.id,
         itemType: r.order.courseId ? ('course' as const) : ('live_class' as const),
         itemTitle: r.courseTitle ?? r.liveClassTitle ?? 'Removed item',
+        courseSlug: r.courseSlug ?? null,
+        liveClassId: r.liveClassTitle ? r.order.liveClassId : null,
         amountPaise: r.order.amountPaise,
         currency: r.order.currency,
         status: r.order.status,

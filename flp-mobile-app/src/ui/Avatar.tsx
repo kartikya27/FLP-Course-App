@@ -1,8 +1,31 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { initials } from '../lib/format';
 import { colors } from './theme';
 
-export function Avatar({ name, size = 40, staff }: { name: string | null; size?: number; staff?: boolean }) {
+// Initials, or the person's photo when there is one (initials stay if it fails to load).
+export function Avatar({
+  name,
+  size = 40,
+  staff,
+  photoUrl,
+}: {
+  name: string | null;
+  size?: number;
+  staff?: boolean;
+  photoUrl?: string | null;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (photoUrl && !failed) {
+    return (
+      <Image
+        source={{ uri: photoUrl }}
+        accessibilityIgnoresInvertColors
+        onError={() => setFailed(true)}
+        style={[styles.avatar, { width: size, height: size, borderRadius: size / 2 }]}
+      />
+    );
+  }
   return (
     <View
       style={[

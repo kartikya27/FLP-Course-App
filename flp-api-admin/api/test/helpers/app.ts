@@ -1,7 +1,9 @@
 import { buildApp, type App, type BuildAppOptions } from '../../src/app.js';
 import type { Db } from '../../src/db/client.js';
 import { createTokenVerifier, type TokenVerifier } from '../../src/lib/token-verifier.js';
+import type { Mailer, OtpChannel } from '../../src/modules/messaging/messaging.js';
 import {
+  createApiAuth,
   createCompositeVerifier,
   createDemoAuth,
   createLocalAuthUserProvisioner,
@@ -18,6 +20,7 @@ export interface TestContext {
 }
 
 export const TEST_DEMO_SECRET = 'test-demo-secret-that-is-at-least-32-chars';
+export const TEST_AUTH_SECRET = 'test-auth-token-secret-at-least-32-characters';
 
 export interface TestContextOptions extends Partial<Omit<BuildAppOptions, 'db' | 'verifyToken'>> {
   verifyToken?: TokenVerifier;
@@ -27,10 +30,12 @@ export interface TestContextOptions extends Partial<Omit<BuildAppOptions, 'db' |
   demoAdmin?: { email: string; password: string };
   // Turns on demo teacher login with this shared password.
   demoTeacherPassword?: string;
+  // Turns on login codes sent by the API (fake channels / mailer from the test).
+  codeLogin?: { otpChannels?: OtpChannel[]; mailer?: Mailer; maxSendsPerHour?: number };
 }
 
 export async function createTestContext(opts: TestContextOptions = {}): Promise<TestContext> {
-  const { verifyToken, demoOtpCode, demoAdmin, demoTeacherPassword, ...services } = opts;
+  const { verifyToken, demoOtpCode, demoAdmin, demoTeacherPassword, codeLogin, ...services } = opts;
   const db = createTestDb();
   const keys = await createTestKeys();
   const supabaseVerifier =
@@ -44,9 +49,20 @@ export async function createTestContext(opts: TestContextOptions = {}): Promise<
           teacherPassword: demoTeacherPassword,
         }
       : undefined;
+  const login = codeLogin
+    ? {
+        auth: createApiAuth({ secret: TEST_AUTH_SECRET }),
+        secret: TEST_AUTH_SECRET,
+        otpChannels: codeLogin.otpChannels ?? [],
+        mailer: codeLogin.mailer,
+        maxSendsPerHour: codeLogin.maxSendsPerHour,
+      }
+    : undefined;
   const app = await buildApp({
     db,
-    verifyToken: createCompositeVerifier({ supabase: supabaseVerifier, demo: demo?.auth }),
+    verifyToken: createCompositeVerifier({ supabase: supabaseVerifier, demo: demo?.auth, api: login?.auth }),
+    login,
+    mailer: codeLogin?.mailer,
     provisionAuthUser: createLocalAuthUserProvisioner(db),
     deleteAuthUser: createLocalAuthUserRemover(db),
     demo,

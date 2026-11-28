@@ -11,6 +11,13 @@ const envSchema = z
     APP_ENV: z.enum(['development', 'staging', 'production']).default('development'),
     HOST: z.string().default('0.0.0.0'),
     PORT: z.coerce.number().int().positive().default(4000),
+    // How many proxies sit in front of the API (Hostinger has one), so request.ip is the real
+    // visitor and per-address login limits don't lump everyone together. true/false or a number;
+    // blank = 1 when NODE_ENV=production, else 0.
+    TRUST_PROXY: optional(z.string().regex(/^(true|false|\d+)$/, 'TRUST_PROXY is true, false or a number of proxies')),
+    // At most this many student login codes are sent per hour in total (guards the WhatsApp/SMS
+    // bill against bots cycling through numbers).
+    OTP_MAX_SENDS_PER_HOUR: z.coerce.number().int().positive().default(300),
     // Comma-separated list of origins allowed to call the API from a browser (the admin panel).
     CORS_ORIGINS: z.string().default('http://localhost:5173'),
     DATABASE_URL: z.url(),
@@ -57,6 +64,53 @@ const envSchema = z
     FIREBASE_PROJECT_ID: optional(z.string()),
     FIREBASE_CLIENT_EMAIL: optional(z.string()),
     FIREBASE_PRIVATE_KEY: optional(z.string()),
+    // Signs the API's own login tokens (codes sent by WhatsApp, SMS or email). At least 32 random
+    // characters; changing it signs everyone out.
+    AUTH_TOKEN_SECRET: optional(z.string().min(32, 'AUTH_TOKEN_SECRET must be at least 32 characters')),
+    // Student login codes: which channels to use and in what order (a failed send tries the next).
+    OTP_CHANNELS: z
+      .string()
+      .default('whatsapp,sms')
+      .transform((value) => value.split(',').map((c) => c.trim().toLowerCase()).filter(Boolean))
+      .pipe(z.array(z.enum(['whatsapp', 'sms'], 'OTP_CHANNELS takes whatsapp and/or sms, e.g. whatsapp,sms'))),
+    // Meta WhatsApp Cloud API, direct: a System User token, the business number's Phone number ID,
+    // and an approved authentication template with a copy-code button.
+    WHATSAPP_ACCESS_TOKEN: optional(z.string()),
+    WHATSAPP_PHONE_NUMBER_ID: optional(z.string()),
+    WHATSAPP_OTP_TEMPLATE: optional(z.string()),
+    WHATSAPP_OTP_LANGUAGE: z.preprocess(blankToUndefined, z.string().default('en')),
+    // "false" when the template has no copy-code / one-tap button.
+    WHATSAPP_OTP_BUTTON: z.preprocess(blankToUndefined, z.enum(['true', 'false']).default('true')),
+    WHATSAPP_GRAPH_VERSION: optional(z.string().regex(/^v\d+\.\d+$/, 'WHATSAPP_GRAPH_VERSION looks like v23.0')),
+    // Zoho CPaaS (cpaas.zoho.com): one API key per channel of the sending Agent.
+    ZOHO_CPAAS_BASE_URL: optional(z.url()),
+    // SMS: the sender's key and the DLT-approved OTP template (its key or alias); the variable is the
+    // template's merge tag for the code, e.g. {{otp}} → otp.
+    ZOHO_SMS_API_KEY: optional(z.string()),
+    ZOHO_SMS_SENDER_KEY: optional(z.string()),
+    ZOHO_SMS_OTP_TEMPLATE: optional(z.string()),
+    ZOHO_SMS_OTP_VARIABLE: z.preprocess(blankToUndefined, z.string().default('otp')),
+    // WhatsApp through Zoho (used only when the Meta keys above are not set).
+    ZOHO_WHATSAPP_API_KEY: optional(z.string()),
+    ZOHO_WHATSAPP_FROM: optional(z.string()),
+    ZOHO_WHATSAPP_OTP_TEMPLATE: optional(z.string()),
+    ZOHO_WHATSAPP_OTP_VARIABLE: z.preprocess(blankToUndefined, z.string().default('code')),
+    // Email: staff login codes, receipts and teacher welcome emails. The from address must be on a
+    // domain verified in Zoho CPaaS.
+    ZOHO_EMAIL_API_KEY: optional(z.string()),
+    MAIL_FROM_ADDRESS: optional(z.email()),
+    MAIL_FROM_NAME: z.preprocess(blankToUndefined, z.string().default('FLP Worldwide')),
+    // The admin panel's address, for links in emails (defaults to the first CORS origin).
+    ADMIN_PANEL_URL: optional(z.url()),
+    // Shown on the app's Help page (GET /v1/app/config). Phone numbers in E.164, e.g. +919876543210.
+    SUPPORT_EMAIL: optional(z.email()),
+    SUPPORT_PHONE: optional(z.string()),
+    SUPPORT_WHATSAPP: optional(z.string()),
+    SUPPORT_WEBSITE: optional(z.url()),
+    SUPPORT_HOURS: optional(z.string()),
+    // App versions older than this are asked to update (e.g. 1.1); where the update is.
+    MIN_APP_VERSION: optional(z.string().regex(/^\d+(\.\d+){0,2}$/, 'MIN_APP_VERSION looks like 1.2 or 1.2.3')),
+    APP_UPDATE_URL: optional(z.url()),
     // Played for every video lesson outside production until Bunny Stream is configured.
     SAMPLE_VIDEO_URL: z.url().default('https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8'),
   })
@@ -110,6 +164,25 @@ const envSchema = z
     }
     if (Boolean(env.BUNNY_STREAM_CDN_HOST) !== Boolean(env.BUNNY_STREAM_TOKEN_KEY)) {
       ctx.addIssue({ code: 'custom', path: ['BUNNY_STREAM_TOKEN_KEY'], message: 'Set both BUNNY_STREAM_CDN_HOST and BUNNY_STREAM_TOKEN_KEY' });
+    }
+    const allOrNone = (names: (keyof typeof env)[], label: string) => {
+      const set = names.filter((name) => Boolean(env[name]));
+      if (set.length > 0 && set.length < names.length) {
+        const missing = names.find((name) => !env[name])!;
+        ctx.addIssue({ code: 'custom', path: [missing], message: `${label}: set all of ${names.join(', ')}` });
+      }
+    };
+    allOrNone(['WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID', 'WHATSAPP_OTP_TEMPLATE'], 'WhatsApp Cloud API');
+    allOrNone(['ZOHO_SMS_API_KEY', 'ZOHO_SMS_SENDER_KEY', 'ZOHO_SMS_OTP_TEMPLATE'], 'Zoho SMS');
+    allOrNone(['ZOHO_WHATSAPP_API_KEY', 'ZOHO_WHATSAPP_FROM', 'ZOHO_WHATSAPP_OTP_TEMPLATE'], 'Zoho WhatsApp');
+    allOrNone(['ZOHO_EMAIL_API_KEY', 'MAIL_FROM_ADDRESS'], 'Zoho email');
+    const codeLogin = Boolean(env.WHATSAPP_ACCESS_TOKEN || env.ZOHO_SMS_API_KEY || env.ZOHO_WHATSAPP_API_KEY || env.ZOHO_EMAIL_API_KEY);
+    if (codeLogin && !env.AUTH_TOKEN_SECRET) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['AUTH_TOKEN_SECRET'],
+        message: 'AUTH_TOKEN_SECRET is required for WhatsApp, SMS and email login codes (openssl rand -hex 32)',
+      });
     }
     if ((env.DEMO_OTP_CODE || demoAdmin || env.DEMO_TEACHER_PASSWORD) && !env.DEMO_AUTH_SECRET) {
       ctx.addIssue({

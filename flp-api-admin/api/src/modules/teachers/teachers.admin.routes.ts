@@ -1,6 +1,8 @@
 import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { teacherWelcomeEmail } from '../messaging/emails.js';
+import { emailQuietly } from '../messaging/messaging.js';
 import type { Db } from '../../db/client.js';
 import { batchMembers, batches, courses, liveClasses, teachers, type Teacher } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
@@ -99,8 +101,16 @@ export const teachersAdminRoutes: FastifyPluginAsyncZod<{ db: Db; provisionAuthU
           zoomUser: b.zoomUser || null,
         })
         .returning();
-      await ensureTeacherLogin(db, created!, provisionAuthUser);
+      const login = await ensureTeacherLogin(db, created!, provisionAuthUser);
       await recordAudit(db, { adminId: request.profile.id, action: 'teacher.create', entityType: 'teacher', entityId: created!.id });
+      // With email login codes on, the teacher hears how to log in.
+      if (login && created!.email) {
+        void emailQuietly(
+          app.mailer,
+          request.log,
+          teacherWelcomeEmail({ to: created!.email, name: created!.fullName, loginUrl: app.adminPanelUrl ?? undefined }),
+        );
+      }
       reply.code(201);
       return toTeacherDto(await findTeacher(db, created!.id));
     },

@@ -2,6 +2,10 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { BlockedScreen } from '../screens/BlockedScreen';
 import { UnavailableScreen } from '../screens/UnavailableScreen';
+import { UpdateRequiredScreen } from '../screens/UpdateRequiredScreen';
+import { useAppConfig } from '../api/hooks';
+import { APP_VERSION } from '../config/app';
+import { isOlderVersion } from '../lib/version';
 import { AboutScreen } from '../screens/account/AboutScreen';
 import { EditProfileScreen } from '../screens/account/EditProfileScreen';
 import { HelpScreen } from '../screens/account/HelpScreen';
@@ -78,6 +82,11 @@ function AppNavigator() {
 
 export function RootNavigator() {
   const status = useSession(s => s.status);
+  const config = useAppConfig().data;
+
+  if (config?.minAppVersion && isOlderVersion(APP_VERSION, config.minAppVersion)) {
+    return <UpdateRequiredScreen updateUrl={config.updateUrl} />;
+  }
 
   switch (status) {
     case 'loading':

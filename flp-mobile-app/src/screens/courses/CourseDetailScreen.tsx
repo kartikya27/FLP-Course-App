@@ -104,6 +104,7 @@ export function CourseDetailScreen({ navigation, route }: AppScreenProps<'Course
   const [notice, setNotice] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [showFullAbout, setShowFullAbout] = useState(false);
+  const [teacherBioOpen, setTeacherBioOpen] = useState(false);
   const title = course.data?.title;
 
   useEffect(() => {
@@ -206,11 +207,29 @@ export function CourseDetailScreen({ navigation, route }: AppScreenProps<'Course
           ) : null}
 
           <View style={styles.teacher}>
-            <Avatar name={c.instructorName} size={48} staff />
-            <View style={styles.teacherText}>
-              <Text style={styles.teacherLabel}>Your teacher</Text>
-              <Text style={styles.teacherName}>{c.instructorName}</Text>
+            <View style={styles.teacherTop}>
+              <Avatar name={c.teacher?.name ?? c.instructorName} size={48} staff photoUrl={c.teacher?.photoUrl} />
+              <View style={styles.teacherText}>
+                <Text style={styles.teacherLabel}>Your teacher</Text>
+                <Text style={styles.teacherName}>{c.teacher?.name ?? c.instructorName}</Text>
+                {c.teacher?.headline ? <Text style={styles.teacherHeadline}>{c.teacher.headline}</Text> : null}
+              </View>
             </View>
+            {c.teacher?.bio ? (
+              <Text style={styles.teacherBio} numberOfLines={teacherBioOpen ? undefined : 3}>
+                {c.teacher.bio}
+              </Text>
+            ) : null}
+            {c.teacher?.bio && c.teacher.bio.length > 140 ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setTeacherBioOpen(open => !open)}
+                hitSlop={8}
+                style={styles.teacherMore}
+              >
+                <Text style={styles.teacherMoreText}>{teacherBioOpen ? 'Show less' : 'Read more'}</Text>
+              </Pressable>
+            ) : null}
           </View>
 
           <Text accessibilityRole="header" style={styles.heading}>
@@ -427,9 +446,7 @@ const styles = StyleSheet.create({
   progressPercent: { fontSize: 14, fontWeight: '800', color: colors.success },
   progressText: { fontSize: 13, color: colors.textSecondary },
   teacher: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
+    gap: 10,
     marginTop: 16,
     padding: 14,
     borderRadius: radius.lg,
@@ -438,7 +455,12 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     ...shadow.card,
   },
+  teacherTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   teacherText: { flex: 1 },
+  teacherHeadline: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
+  teacherBio: { fontSize: 14, lineHeight: 20, color: colors.textSecondary },
+  teacherMore: { alignSelf: 'flex-start' },
+  teacherMoreText: { fontSize: 14, fontWeight: '700', color: colors.primary },
   teacherLabel: { fontSize: 12, fontWeight: '700', color: colors.muted, letterSpacing: 0.3 },
   teacherName: { fontSize: 16, fontWeight: '800', color: colors.text, marginTop: 2 },
   heading: { fontSize: 18, fontWeight: '800', color: colors.text, marginTop: 26, marginBottom: 10 },

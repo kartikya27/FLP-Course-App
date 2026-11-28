@@ -1,3 +1,4 @@
 - [Proceed with own picks](feedback-proceed-with-own-picks.md) — owner says "yes start"; state choices briefly and build
 - [Phase 3 state](project-flp-phase-3-state.md) — Zoom/Bunny keys pending, emulator test deferred, known gaps
 - [Basic UX norms](feedback-basic-ux-norms.md) — always add show/hide password and other standard conveniences unasked
+- [Messaging providers](project-flp-messaging-providers.md) — Meta WABA direct + Zoho CPaaS for OTP/email; owner tests APKs on the live API

@@ -5,9 +5,11 @@ import {
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query';
+import { SUPPORT } from '../config/app';
 import { apiFetch, type ProfileDto } from '../lib/api';
 import { useSession } from '../state/session';
 import type {
+  AppConfig,
   Batch,
   BatchDetail,
   BatchMessage,
@@ -45,6 +47,7 @@ export const queryKeys = {
   batchMessages: (id: string) => ['batch-messages', id] as const,
   recording: (id: string) => ['recording', id] as const,
   notifications: ['notifications'] as const,
+  appConfig: ['app-config'] as const,
   unreadNotifications: ['notifications', 'unread'] as const,
 };
 
@@ -296,4 +299,27 @@ export function savePushToken(pushToken: string | null) {
     method: 'PUT',
     body: JSON.stringify({ pushToken }),
   });
+}
+
+// Support contacts and the minimum app version, from the API. Not every API has it yet, so a
+// failure is quiet and the app's own values are used.
+export function useAppConfig() {
+  return useQuery({
+    queryKey: queryKeys.appConfig,
+    queryFn: () => apiFetch<AppConfig>('/v1/app/config'),
+    staleTime: 10 * 60 * 1000,
+    retry: false,
+  });
+}
+
+// FLP's support channels: the API's values where set, else the ones built into the app.
+export function useSupport(): typeof SUPPORT {
+  const fromApi = useAppConfig().data?.support;
+  return {
+    email: fromApi?.email || SUPPORT.email,
+    phone: fromApi?.phone || SUPPORT.phone,
+    whatsapp: fromApi?.whatsapp || SUPPORT.whatsapp,
+    website: fromApi?.website || SUPPORT.website,
+    hours: fromApi?.hours || SUPPORT.hours,
+  };
 }

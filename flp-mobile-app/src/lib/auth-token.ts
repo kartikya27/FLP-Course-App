@@ -1,7 +1,8 @@
 import { createMMKV } from 'react-native-mmkv';
 import { supabase } from './supabase';
 
-// Demo OTP logins (spec FR-A8) get their access token from the FLP API instead of Supabase.
+// Logins through the FLP API (demo OTP, or a code the API sent by WhatsApp or SMS) get their
+// access token from the API instead of Supabase.
 const storage = createMMKV({ id: 'flp-auth' });
 const DEMO_TOKEN_KEY = 'demoAccessToken';
 

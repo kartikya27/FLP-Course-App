@@ -230,6 +230,74 @@ What students get: class reminders (10 minutes before), new or cancelled classes
 
 **One phone per student:** signing in on a new phone signs the old one out straight away (by push when available, otherwise on its next action).
 
+## 6c. Login codes and email (Meta WhatsApp, Zoho CPaaS)
+
+Today students log in with the demo code `123456`. When the keys below are set, the API sends real codes itself: **WhatsApp first** (Meta's Cloud API, direct), **SMS as the fallback** (Zoho CPaaS). Admins and teachers can log in with a code **emailed** by Zoho CPaaS, with no password. While `DEMO_OTP_CODE` is still set, `123456` keeps working next to the real codes, so testers aren't locked out.
+
+How it behaves:
+- A code is 6 digits, works once, for 10 minutes. Only a hash of it is stored.
+- A new code can be asked for every 30 seconds, at most 5 an hour per number or email.
+- 5 wrong tries lock that code; the student asks for a new one.
+- If WhatsApp fails (for example the number has no WhatsApp), the same request falls through to SMS. The app also offers "Get the code by SMS instead".
+- At most `OTP_MAX_SENDS_PER_HOUR` (default 300) student codes go out per hour in total, so a bot cycling through numbers can't run up the WhatsApp/SMS bill. If the log says the cap was reached, codes are paused for everyone until the hour rolls over.
+- Per-visitor limits use the visitor's real address from Hostinger's proxy (`TRUST_PROXY`, default 1 in production).
+
+### Step 1: the shared secret
+
+Set `AUTH_TOKEN_SECRET` on the API (at least 32 random characters, `openssl rand -hex 32`). It signs the API's own login tokens. `api/.env.hostinger` already has one ready. Changing it later signs everyone out.
+
+### Step 2: WhatsApp (Meta Cloud API, direct)
+
+1. **Business number.** It's already registered on Meta. In developers.facebook.com → your app → **WhatsApp → API Setup**, copy the **Phone number ID** (a long number, not the phone number) → `WHATSAPP_PHONE_NUMBER_ID`.
+2. **Permanent token.** business.facebook.com → Settings → **System users** → add a system user (Admin), then:
+   - Assign it your app and the WhatsApp account.
+   - Generate a token with `whatsapp_business_messaging` and `whatsapp_business_management`, expiry **Never**.
+   - Put the token in `WHATSAPP_ACCESS_TOKEN`. The 24-hour token on the API Setup page expires, so don't use it.
+3. **Template.** WhatsApp Manager → **Message templates** → Create:
+   - Category **Authentication**, e.g. name `flp_login_code`, language English.
+   - Delivery: **Copy code**.
+   - Meta writes the text itself ("*123456* is your verification code."); you may add the security line and an expiry of 10 minutes.
+   - Submit it. Approval is usually quick.
+   - Then set `WHATSAPP_OTP_TEMPLATE=flp_login_code` and `WHATSAPP_OTP_LANGUAGE` to its exact language code (`en` or `en_US`).
+4. Payment method: Meta charges per authentication message, so add a card in WhatsApp Manager → Billing, or messages will be refused.
+
+### Step 3: SMS (Zoho CPaaS)
+
+Zoho CPaaS SMS works for accounts in Zoho's **India data centre** and sends to Indian numbers through a **DLT-approved** template.
+1. In Zoho CPaaS, create an **Agent**. Under Configuration → SMS:
+   - Add the sender (your DLT header).
+   - Add the OTP template with your DLT template ID, e.g. `{{otp}} is your FLP login code. It expires in 10 minutes. Do not share it.` Submit it for approval.
+2. Agents → your agent → **SMTP/API → API Setup**: copy the **SMS** API key → `ZOHO_SMS_API_KEY`.
+3. Put the sender's key in `ZOHO_SMS_SENDER_KEY`, and the template's key (or alias) in `ZOHO_SMS_OTP_TEMPLATE`.
+4. If the merge tag isn't `{{otp}}`, set `ZOHO_SMS_OTP_VARIABLE`.
+5. If your account's API address isn't `https://cpaas.zoho.com/v1.1`, set `ZOHO_CPAAS_BASE_URL`.
+
+Zoho can also send WhatsApp (`ZOHO_WHATSAPP_*`). It is used only after Meta direct when both are set.
+
+### Step 4: email (Zoho CPaaS)
+
+1. Zoho CPaaS → **Domains**: add `flpworldwide.com` and add the DNS records it shows (SPF/DKIM) at your registrar until it says verified.
+2. Same agent → SMTP/API → API Setup: copy the **email** API key → `ZOHO_EMAIL_API_KEY`.
+3. Set `MAIL_FROM_ADDRESS` (e.g. `noreply@flpworldwide.com`, on the verified domain) and optionally `MAIL_FROM_NAME`.
+4. Set `ADMIN_PANEL_URL` to the admin panel's address, for the links in emails.
+
+With email on:
+- The admin panel's login page starts with **Email me a login code**; the password form is one click away.
+- Students get a receipt after paying, if they added an email to their profile.
+- Teachers get a welcome email when the admin adds them.
+
+### Step 5: check
+
+Restart the API. The start-up log line "Services" shows, for example:
+- `loginCodes: "meta-whatsapp → zoho-sms"`
+- `email: "zoho-email"`
+
+Then log in from the app with a real number. If a code doesn't arrive, the API log says which provider refused it and why ("Login code not sent").
+
+### Support contacts and forced updates
+
+`SUPPORT_EMAIL`, `SUPPORT_PHONE`, `SUPPORT_WHATSAPP`, `SUPPORT_WEBSITE` and `SUPPORT_HOURS` fill the app's Help page without a new app build. `MIN_APP_VERSION` (e.g. `1.1`) makes older app builds show "Please update the app", with a button to `APP_UPDATE_URL`.
+
 ## 7. Android app (beta)
 
 The app must talk to the HTTPS API: release builds block plain `http`.
@@ -288,8 +356,8 @@ Testers need the **Zoom app** installed to join live classes. Release builds blo
 
 ## 9. Before real students (production launch)
 
-- Turn on real SMS OTP in Supabase (Auth → Phone, with an Indian SMS provider such as MSG91 or Twilio). Then **remove** `DEMO_OTP_CODE`, `DEMO_ADMIN_*` and `DEMO_TEACHER_PASSWORD`, and set `APP_ENV=production`; the API refuses to start otherwise. On the beta server, anyone who knows a tester's number can log in as them with `123456`, so keep beta data unimportant.
-- Create the real admin with `npm run seed:admin -w api -- --email … --password …` against the production database. Teachers then need Supabase passwords (invite emails are not built yet).
+- Turn on real login codes (section 6c: WhatsApp through Meta, SMS and email through Zoho CPaaS) and check them from a real phone. Then **remove** `DEMO_OTP_CODE`, `DEMO_ADMIN_*` and `DEMO_TEACHER_PASSWORD`, and set `APP_ENV=production`; the API refuses to start otherwise. Keep `AUTH_TOKEN_SECRET`. On the beta server, anyone who knows a tester's number can log in as them with `123456`, so keep beta data unimportant.
+- Create the real admin with `npm run seed:admin -w api -- --email … --password …` against the production database. With email codes on, the admin and teachers log in with a code sent to their email; no passwords to hand out.
 - Switch Razorpay to live keys and add the live webhook.
 - **Google Play payments policy**: Play requires Play Billing for digital goods such as courses, with an alternative-billing programme in India. Confirm the current rules before the production release (spec §10).
 - Play production release:

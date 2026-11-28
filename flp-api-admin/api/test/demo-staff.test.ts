@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { teachers } from '../src/db/schema/index.js';
+import { profiles, teachers } from '../src/db/schema/index.js';
 import { setProfileRole, ensureProfile } from '../src/modules/profiles/profiles.repo.js';
 import { createTestContext, type TestContext } from './helpers/app.js';
 import { createAuthUser, resetDb } from './setup/db.js';
@@ -26,7 +26,7 @@ describe('demo staff login', () => {
     it('is advertised to the admin panel', async () => {
       const res = await ctx.app.inject({ method: 'GET', url: '/v1/auth/options' });
 
-      expect(res.json()).toEqual({ demoOtp: false, demoStaff: true });
+      expect(res.json()).toEqual({ demoOtp: false, demoStaff: true, otpLogin: false, otpChannels: [], emailLogin: false });
     });
 
     it('creates the admin on first login and returns a token that opens admin routes', async () => {
@@ -58,6 +58,18 @@ describe('demo staff login', () => {
       const res = (await login(ADMIN)).json();
 
       expect(res.profile).toMatchObject({ id, role: 'admin' });
+    });
+
+    it("never promotes a phone-login student who typed the admin's email into their profile", async () => {
+      const id = await createAuthUser(ctx.db);
+      await ensureProfile(ctx.db, { id, phone: '+919876543210', email: 'admin@flp.com' });
+
+      const res = (await login(ADMIN)).json();
+
+      expect(res.profile.role).toBe('admin');
+      expect(res.profile.id).not.toBe(id);
+      const [student] = await ctx.db.select().from(profiles).where(eq(profiles.id, id));
+      expect(student!.role).toBe('student');
     });
 
     it('logs an active teacher in with the shared demo teacher password', async () => {

@@ -9,9 +9,11 @@ import {
   PenLine,
   Receipt,
   Bell,
+  Trash2,
 } from 'lucide-react-native';
-import type { ReactNode } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useState, type ReactNode } from 'react';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ApiError } from '../../lib/api-error';
 import { useMyBatches, useMyCourses } from '../../api/hooks';
 import { FlpMark } from '../../brand/FlpLogo';
 import { APP_VERSION } from '../../config/app';
@@ -48,6 +50,8 @@ function Stat({ value, label, accessibilityLabel }: { value: string; label: stri
 export function AccountScreen({ navigation }: TabScreenProps<'Account'>) {
   const profile = useSession(s => s.profile);
   const signOut = useSession(s => s.signOut);
+  const deleteAccount = useSession(s => s.deleteAccount);
+  const [deleting, setDeleting] = useState(false);
   const courses = useMyCourses();
   const batches = useMyBatches();
 
@@ -61,6 +65,40 @@ export function AccountScreen({ navigation }: TabScreenProps<'Account'>) {
       { text: 'Cancel', style: 'cancel' },
       { text: 'Log out', style: 'destructive', onPress: signOut },
     ]);
+
+  const removeAccount = async () => {
+    setDeleting(true);
+    try {
+      await deleteAccount();
+    } catch (err) {
+      setDeleting(false);
+      Alert.alert(
+        'Could not delete your account',
+        err instanceof ApiError && err.status !== 0 ? err.message : 'Check your connection and try again.',
+      );
+    }
+  };
+
+  // Google Play: students can delete their account from the app. Asked twice: it can't be undone.
+  const confirmDelete = () => {
+    if (deleting) return;
+    Alert.alert(
+      'Delete your account?',
+      'Your profile, course access, progress, batch places and messages are removed for good. Receipts of past payments are kept, without your name or number, as the law requires.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Continue',
+          style: 'destructive',
+          onPress: () =>
+            Alert.alert('This cannot be undone', 'Delete your FLP account now?', [
+              { text: 'Keep my account', style: 'cancel' },
+              { text: 'Delete account', style: 'destructive', onPress: removeAccount },
+            ]),
+        },
+      ],
+    );
+  };
 
   return (
     <Screen
@@ -199,6 +237,15 @@ export function AccountScreen({ navigation }: TabScreenProps<'Account'>) {
 
       <View style={[styles.groupCard, styles.logout]}>
         <ListRow icon={LogOut} title="Log out" tone="danger" onPress={confirmLogOut} />
+        <Divider />
+        <ListRow
+          icon={Trash2}
+          title="Delete account"
+          subtitle="Remove your account and data"
+          tone="danger"
+          onPress={confirmDelete}
+          right={deleting ? <ActivityIndicator color={colors.danger} accessibilityLabel="Deleting account" /> : undefined}
+        />
       </View>
 
       <Text style={styles.version}>Version {APP_VERSION}</Text>

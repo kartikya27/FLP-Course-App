@@ -6,5 +6,6 @@ export * from './devices.js';
 export * from './doubts.js';
 export * from './learning.js';
 export * from './live.js';
+export * from './login-codes.js';
 export * from './profiles.js';
 export * from './teachers.js';

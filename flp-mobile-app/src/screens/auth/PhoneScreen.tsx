@@ -2,6 +2,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Smartphone } from 'lucide-react-native';
 import { useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
+import { ApiError } from '../../lib/api-error';
 import { normalizeIndianPhone } from '../../lib/phone';
 import { supabase } from '../../lib/supabase';
 import type { AuthStackParamList } from '../../navigation/types';
@@ -18,6 +19,9 @@ const cleanPhoneInput = (text: string) => text.replace(/(?!^\+)[^\d ]/g, '');
 
 export function PhoneScreen({ navigation }: Props) {
   const demoOtp = useSession(state => state.demoOtp);
+  const apiOtp = useSession(state => state.apiOtp);
+  const otpChannels = useSession(state => state.otpChannels);
+  const sendLoginCode = useSession(state => state.sendLoginCode);
   // e.g. "You were signed out because your account was signed in on another phone."
   const signOutReason = useSession(state => state.signOutReason);
   const [input, setInput] = useState('');
@@ -32,6 +36,20 @@ export function PhoneScreen({ navigation }: Props) {
       return;
     }
     setError(null);
+    if (apiOtp) {
+      setSending(true);
+      try {
+        const sent = await sendLoginCode(phone);
+        navigation.navigate('Otp', { phone, channel: sent.channel, resendInSeconds: sent.resendInSeconds });
+      } catch (err) {
+        setError(
+          err instanceof ApiError && err.status !== 0 ? err.message : 'Could not send the OTP. Please try again.',
+        );
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
     if (demoOtp) {
       navigation.navigate('Otp', { phone });
       return;
@@ -56,7 +74,13 @@ export function PhoneScreen({ navigation }: Props) {
       heroTitle="Learn skills that grow your income"
       heroSubtitle="Courses, live batches and a teacher who answers your doubts."
       title="Enter your mobile number"
-      subtitle={<Text style={styles.subtitle}>We'll send a 6-digit OTP to verify it.</Text>}
+      subtitle={
+        <Text style={styles.subtitle}>
+          {apiOtp && otpChannels[0] === 'whatsapp'
+            ? "We'll send a 6-digit OTP on WhatsApp to verify it."
+            : "We'll send a 6-digit OTP to verify it."}
+        </Text>
+      }
     >
       {signOutReason ? <AuthNote tone="error">{signOutReason}</AuthNote> : null}
       <TextField
@@ -77,7 +101,13 @@ export function PhoneScreen({ navigation }: Props) {
         onSubmitEditing={sendOtp}
         error={error}
       />
-      {demoOtp ? <AuthNote>Demo mode: any 10-digit mobile number works and no SMS is sent.</AuthNote> : null}
+      {demoOtp ? (
+        <AuthNote>
+          {apiOtp && otpChannels.length > 0
+            ? 'Test mode: the demo code also works.'
+            : 'Demo mode: any 10-digit mobile number works and no SMS is sent.'}
+        </AuthNote>
+      ) : null}
       <Button title="Send OTP" onPress={sendOtp} loading={sending} />
       <Text style={styles.terms}>By continuing, you agree to FLP Worldwide's terms of use and privacy policy.</Text>
     </AuthLayout>

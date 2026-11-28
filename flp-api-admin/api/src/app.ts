@@ -18,7 +18,9 @@ import { adminDashboardRoutes } from './modules/admin/dashboard.admin.routes.js'
 import { adminLiveRoutes } from './modules/admin/live.admin.routes.js';
 import { adminRoutes } from './modules/admin/admin.routes.js';
 import { adminStudentsRoutes } from './modules/admin/students.admin.routes.js';
-import { authRoutes, type DemoLogin } from './modules/auth/auth.routes.js';
+import { authRoutes, type CodeLogin, type DemoLogin } from './modules/auth/auth.routes.js';
+import { appConfigRoutes, type AppConfig } from './modules/app-config/app-config.routes.js';
+import type { Mailer } from './modules/messaging/messaging.js';
 import type { DeleteAuthUser, ProvisionAuthUser } from './modules/auth/demo-auth.js';
 import { adminDeleteRoutes } from './modules/admin/delete.admin.routes.js';
 import { catalogRoutes } from './modules/catalog/catalog.routes.js';
@@ -55,6 +57,15 @@ export interface BuildAppOptions {
   verifyToken: TokenVerifier;
   // Demo logins (spec FR-A8); omitted when no demo login is configured.
   demo?: DemoLogin;
+  // Login codes the API sends itself (WhatsApp, SMS, email); omitted until AUTH_TOKEN_SECRET and
+  // a channel are configured.
+  login?: CodeLogin;
+  // Transactional email (Zoho CPaaS): receipts and teacher welcome emails; omitted until configured.
+  mailer?: Mailer;
+  // The admin panel's address, for links in emails.
+  adminPanelUrl?: string;
+  // Support contacts and the minimum app version (GET /v1/app/config).
+  appConfig?: AppConfig;
   // Creates auth users for demo logins and admin-added students; omitted when it can't (503).
   provisionAuthUser?: ProvisionAuthUser;
   // Removes logins when an admin deletes a student or teacher; omitted when it can't (503).
@@ -78,17 +89,25 @@ export interface BuildAppOptions {
   push?: PushSender;
   logger?: FastifyServerOptions['logger'];
   corsOrigins?: string[];
+  // Proxies in front of the API (request.ip then comes from X-Forwarded-For).
+  trustProxy?: boolean | number;
 }
 
 declare module 'fastify' {
   interface FastifyInstance {
     // Saves notifications for the app and pushes them to phones.
     notifier: Notifier;
+    // Sends email; null until Zoho CPaaS email is configured.
+    mailer: Mailer | null;
+    adminPanelUrl: string | null;
   }
 }
 
 export async function buildApp(opts: BuildAppOptions) {
-  const app = Fastify({ logger: opts.logger ?? false }).withTypeProvider<ZodTypeProvider>();
+  // A number trusts that many proxies, closest first (Fastify's types take it as a function).
+  const proxies = opts.trustProxy ?? false;
+  const trustProxy = typeof proxies === 'number' ? (_address: string, hop: number) => hop < proxies : proxies;
+  const app = Fastify({ logger: opts.logger ?? false, trustProxy }).withTypeProvider<ZodTypeProvider>();
 
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
@@ -114,10 +133,13 @@ export async function buildApp(opts: BuildAppOptions) {
   });
   await app.register(authPlugin, { db: opts.db, verifyToken: opts.verifyToken });
   app.decorate('notifier', createNotifier({ db: opts.db, push: opts.push, log: app.log }));
+  app.decorate('mailer', opts.mailer ?? null);
+  app.decorate('adminPanelUrl', opts.adminPanelUrl ?? null);
 
   await app.register(healthRoutes);
-  await app.register(authRoutes, { db: opts.db, demo: opts.demo, provisionAuthUser: opts.provisionAuthUser });
-  await app.register(meRoutes, { db: opts.db });
+  await app.register(authRoutes, { db: opts.db, demo: opts.demo, login: opts.login, provisionAuthUser: opts.provisionAuthUser });
+  await app.register(appConfigRoutes, { config: opts.appConfig });
+  await app.register(meRoutes, { db: opts.db, deleteAuthUser: opts.deleteAuthUser });
   await app.register(catalogRoutes, { db: opts.db });
   await app.register(learningRoutes, { db: opts.db, playback: opts.playback, storage: opts.storage });
   await app.register(sessionsRoutes, { db: opts.db });

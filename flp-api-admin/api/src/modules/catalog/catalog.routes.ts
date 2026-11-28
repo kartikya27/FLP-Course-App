@@ -2,7 +2,7 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
-import { liveClasses } from '../../db/schema/index.js';
+import { liveClasses, teachers } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
 import { activeCourseEnrollment, enrolledCourseIds } from '../access/access.repo.js';
 import { courseCardSchema, courseDetailSchema } from './catalog.dto.js';
@@ -114,9 +114,17 @@ export const catalogRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db
             )
             .orderBy(asc(liveClasses.startsAt));
 
+      const [teacher] = course.teacherId
+        ? await db
+            .select({ name: teachers.fullName, headline: teachers.headline, bio: teachers.bio, photoUrl: teachers.photoUrl })
+            .from(teachers)
+            .where(eq(teachers.id, course.teacherId))
+        : [];
+
       return {
         ...toCourseCard(row, Boolean(enrollment)),
         description: course.description,
+        teacher: teacher ?? null,
         expiresAt: enrollment?.expiresAt ?? null,
         progress: enrollment
           ? { completedLessons: completed.size, totalLessons: allLessons.length }

@@ -4,7 +4,9 @@ import { buildApp } from './app.js';
 import { loadEnv, type Env } from './config/env.js';
 import { createDb, type Db } from './db/client.js';
 import { createTokenVerifier } from './lib/token-verifier.js';
-import type { DemoLogin } from './modules/auth/auth.routes.js';
+import type { CodeLogin, DemoLogin } from './modules/auth/auth.routes.js';
+import type { AppConfig } from './modules/app-config/app-config.routes.js';
+import { mailerFromEnv, otpChannelsFromEnv } from './modules/messaging/setup.js';
 import { startJobs } from './jobs/index.js';
 import { createBunnyStream } from './modules/bunny/bunny-stream.js';
 import { createBunnyPlayback, createSamplePlayback } from './modules/learning/playback.js';
@@ -14,6 +16,7 @@ import { createZoomApi } from './modules/zoom/zoom-api.js';
 import { createZoomSigner } from './modules/live/zoom.js';
 import { createRazorpay } from './modules/orders/razorpay.js';
 import {
+  createApiAuth,
   createCompositeVerifier,
   createDemoAuth,
   createLocalAuthUserProvisioner,
@@ -71,6 +74,34 @@ function demoLogin(env: Env, provision: ProvisionAuthUser | undefined): DemoLogi
 
 const provisionAuthUser = authUserProvisioner(env, db);
 const demo = demoLogin(env, provisionAuthUser);
+const mailer = mailerFromEnv(env);
+const otpChannels = otpChannelsFromEnv(env);
+// Codes the API sends itself: students by WhatsApp or SMS, staff by email (Zoho CPaaS / Meta).
+const login: CodeLogin | undefined =
+  env.AUTH_TOKEN_SECRET && (otpChannels.length > 0 || mailer)
+    ? {
+        auth: createApiAuth({ secret: env.AUTH_TOKEN_SECRET }),
+        secret: env.AUTH_TOKEN_SECRET,
+        otpChannels,
+        mailer,
+        maxSendsPerHour: env.OTP_MAX_SENDS_PER_HOUR,
+      }
+    : undefined;
+if (login && !provisionAuthUser) throw new Error('Login codes on a hosted database need SUPABASE_SERVICE_ROLE_KEY');
+const corsOrigins = env.CORS_ORIGINS.split(',').map((origin) => origin.trim());
+// Links in emails point at the admin panel: its own setting, else the first non-local CORS origin.
+const adminPanelUrl = env.ADMIN_PANEL_URL ?? corsOrigins.find((origin) => !/localhost|127\.0\.0\.1/.test(origin));
+const appConfig: AppConfig = {
+  support: {
+    email: env.SUPPORT_EMAIL ?? null,
+    phone: env.SUPPORT_PHONE ?? null,
+    whatsapp: env.SUPPORT_WHATSAPP ?? null,
+    website: env.SUPPORT_WEBSITE ?? null,
+    hours: env.SUPPORT_HOURS ?? null,
+  },
+  minAppVersion: env.MIN_APP_VERSION ?? null,
+  updateUrl: env.APP_UPDATE_URL ?? null,
+};
 const payments =
   env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET
     ? createRazorpay({
@@ -129,6 +160,10 @@ const push =
 const app = await buildApp({
   db,
   demo,
+  login,
+  mailer,
+  adminPanelUrl,
+  appConfig,
   provisionAuthUser,
   deleteAuthUser: authUserRemover(env, db),
   payments,
@@ -141,13 +176,20 @@ const app = await buildApp({
   push,
   verifyToken: createCompositeVerifier({
     demo: demo?.auth,
+    api: login?.auth,
     supabase: createTokenVerifier({
       issuer: authUrl,
       jwks: createRemoteJWKSet(new URL(`${authUrl}/.well-known/jwks.json`)),
     }),
   }),
   logger: env.NODE_ENV === 'development' ? { transport: { target: 'pino-pretty' } } : true,
-  corsOrigins: env.CORS_ORIGINS.split(',').map((origin) => origin.trim()),
+  corsOrigins,
+  trustProxy:
+    env.TRUST_PROXY === undefined
+      ? env.NODE_ENV === 'production'
+        ? 1
+        : false
+      : env.TRUST_PROXY === 'true' || (env.TRUST_PROXY !== 'false' && Number(env.TRUST_PROXY)),
 });
 const stopJobs = startJobs({ db, zoom: zoomApi, bunny, notifier: app.notifier, log: app.log });
 app.addHook('onClose', async () => {
@@ -172,6 +214,8 @@ app.log.info(
     demoOtp: Boolean(demo?.otpCode),
     demoAdmin: Boolean(demo?.admin),
     demoTeacher: Boolean(demo?.teacherPassword),
+    loginCodes: login ? otpChannels.map((c) => c.provider).join(' → ') || 'email only' : 'off',
+    email: mailer ? mailer.provider : 'off',
     payments: payments ? (payments.keyId.startsWith('rzp_test_') ? 'razorpay test mode' : 'razorpay live') : 'off',
     webhook: Boolean(payments?.verifyWebhookSignature),
     zoomSdk: Boolean(zoom),

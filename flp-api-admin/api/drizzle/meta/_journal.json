@@ -43,6 +43,13 @@
       "when": 1795776904537,
       "tag": "0005_devices_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795848238142,
+      "tag": "0006_login_codes",
+      "breakpoints": true
     }
   ]
 }

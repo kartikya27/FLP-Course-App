@@ -1,4 +1,4 @@
-import { BookOpen, LifeBuoy, Radio, Receipt } from 'lucide-react-native';
+import { BookOpen, ChevronRight, LifeBuoy, Radio, Receipt } from 'lucide-react-native';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useMyOrders } from '../../api/hooks';
 import type { Order } from '../../api/types';
@@ -20,11 +20,17 @@ const statusBadge: Record<Order['status'], { label: string; tone: 'success' | 'w
 // The first block of the order id, as support would read it out.
 const orderNumber = (id: string) => id.replace(/-/g, '').slice(0, 8).toUpperCase();
 
-function OrderCard({ order }: { order: Order }) {
+function OrderCard({ order, onOpen }: { order: Order; onOpen?: () => void }) {
   const badge = statusBadge[order.status];
   const Icon = order.itemType === 'course' ? BookOpen : Radio;
   return (
-    <View style={styles.card}>
+    <Pressable
+      accessibilityRole={onOpen ? 'button' : undefined}
+      accessibilityLabel={onOpen ? `Open ${order.itemTitle}` : undefined}
+      disabled={!onOpen}
+      onPress={onOpen}
+      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+    >
       <View style={styles.cardTop}>
         <View style={[styles.icon, order.itemType === 'live_class' && styles.liveIcon]}>
           <Icon size={18} color={order.itemType === 'course' ? colors.primary : colors.live} />
@@ -44,9 +50,12 @@ function OrderCard({ order }: { order: Order }) {
       </View>
       <View style={styles.cardBottom}>
         <Badge label={badge.label} tone={badge.tone} />
-        <Text style={styles.orderId}>Order #{orderNumber(order.id)}</Text>
+        <View style={styles.orderRight}>
+          <Text style={styles.orderId}>Order #{orderNumber(order.id)}</Text>
+          {onOpen ? <ChevronRight size={16} color={colors.muted} /> : null}
+        </View>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -84,7 +93,18 @@ export function OrdersScreen({ navigation }: AppScreenProps<'Orders'>) {
           </Gradient>
         ) : undefined
       }
-      renderItem={({ item }) => <OrderCard order={item} />}
+      renderItem={({ item }) => {
+        // A paid course opens to its lessons, an unpaid one to its page; a class opens its page.
+        const open = item.courseSlug
+          ? () =>
+              item.status === 'paid'
+                ? navigation.navigate('CoursePlayer', { slug: item.courseSlug! })
+                : navigation.navigate('CourseDetail', { slug: item.courseSlug! })
+          : item.liveClassId
+            ? () => navigation.navigate('LiveClass', { id: item.liveClassId! })
+            : undefined;
+        return <OrderCard order={item} onOpen={open} />;
+      }}
       ListFooterComponent={
         orders.data.length ? (
           <Pressable
@@ -158,6 +178,7 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
   },
   orderId: { fontSize: 12, color: colors.muted, fontVariant: ['tabular-nums'] },
+  orderRight: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   help: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -41,12 +41,12 @@ describe('LoginPage', () => {
     renderLogin()
 
     const field = await screen.findByLabelText('Password')
-    await userEvent.type(field, 'Softcon89!')
+    await userEvent.type(field, 'correct-horse-battery')
     expect(field).toHaveAttribute('type', 'password')
 
     await userEvent.click(screen.getByRole('button', { name: 'Show password' }))
     expect(field).toHaveAttribute('type', 'text')
-    expect(field).toHaveValue('Softcon89!')
+    expect(field).toHaveValue('correct-horse-battery')
 
     await userEvent.click(screen.getByRole('button', { name: 'Hide password' }))
     expect(field).toHaveAttribute('type', 'password')

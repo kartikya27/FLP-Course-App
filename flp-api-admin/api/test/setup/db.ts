@@ -17,7 +17,7 @@ export async function prepareTestDb(db: Db): Promise<void> {
 }
 
 export async function resetDb(db: Db): Promise<void> {
-  await db.execute(sql`truncate table auth.users, categories, courses, live_classes, teachers cascade`);
+  await db.execute(sql`truncate table auth.users, categories, courses, live_classes, teachers, login_codes cascade`);
 }
 
 export async function createAuthUser(db: Db, id: string = randomUUID()): Promise<string> {

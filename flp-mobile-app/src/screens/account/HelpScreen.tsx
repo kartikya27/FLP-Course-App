@@ -10,7 +10,7 @@ import {
 } from 'lucide-react-native';
 import { useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SUPPORT } from '../../config/app';
+import { useSupport } from '../../api/hooks';
 import { formatPhone } from '../../lib/format';
 import type { AppScreenProps } from '../../navigation/types';
 import { ListRow } from '../../ui/ListRow';
@@ -70,6 +70,7 @@ const open = (url: string) => Linking.openURL(url).catch(() => undefined);
 const digits = (phone: string) => phone.replace(/\D/g, '');
 
 export function HelpScreen({ navigation }: AppScreenProps<'Help'>) {
+  const SUPPORT = useSupport();
   const contacts = [
     SUPPORT.whatsapp
       ? {

@@ -4,6 +4,7 @@ import { useForm } from 'react-hook-form'
 import { Navigate } from 'react-router'
 import { z } from 'zod'
 import { useAuth } from '@/auth/AuthProvider'
+import { EmailCodeLogin } from '@/components/EmailCodeLogin'
 import { Logo } from '@/components/Logo'
 import { PasswordInput } from '@/components/PasswordInput'
 import { Button } from '@/components/ui/button'
@@ -17,8 +18,11 @@ const loginSchema = z.object({
 })
 
 export function LoginPage() {
-  const { status, signIn, signOut, retry } = useAuth()
+  const { status, signIn, signOut, retry, emailLogin } = useAuth()
   const [formError, setFormError] = useState<string | null>(null)
+  // With email codes on, staff start there; a password stays one click away.
+  const [chosen, setChosen] = useState<'code' | 'password' | null>(null)
+  const mode = chosen ?? (emailLogin ? 'code' : 'password')
   const {
     register,
     handleSubmit,
@@ -60,6 +64,22 @@ export function LoginPage() {
                 Use a different account
               </Button>
             </div>
+          ) : mode === 'code' ? (
+            <div className="space-y-4">
+              {status === 'notAuthorized' && (
+                <p role="alert" className="bg-destructive/10 text-destructive rounded-md p-3 text-sm">
+                  Not authorized. This account isn’t an FLP admin or an active teacher.
+                </p>
+              )}
+              <EmailCodeLogin />
+              <button
+                type="button"
+                className="text-muted-foreground hover:text-foreground w-full text-center text-sm hover:underline"
+                onClick={() => setChosen('password')}
+              >
+                Log in with a password instead
+              </button>
+            </div>
           ) : (
             <form onSubmit={onSubmit} noValidate className="space-y-4">
               {status === 'notAuthorized' && (
@@ -98,6 +118,15 @@ export function LoginPage() {
               <Button type="submit" className="w-full" disabled={isSubmitting}>
                 Log in
               </Button>
+              {emailLogin && (
+                <button
+                  type="button"
+                  className="text-muted-foreground hover:text-foreground w-full text-center text-sm hover:underline"
+                  onClick={() => setChosen('code')}
+                >
+                  Email me a login code instead
+                </button>
+              )}
             </form>
           )}
         </CardContent>

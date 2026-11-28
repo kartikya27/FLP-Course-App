@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { courses, liveClasses, profiles, teachers, type Profile, type Teacher } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
@@ -37,7 +37,12 @@ export async function ensureTeacherLogin(
   if (!teacher.email || !provision) return null;
 
   const email = teacher.email.toLowerCase();
-  const [existing] = await db.select({ id: profiles.id }).from(profiles).where(eq(sql`lower(${profiles.email})`, email));
+  // A phone-login student types their own email and it is never checked, so it can't claim a staff
+  // login. (A profile without a phone got its email from a real email login.)
+  const [existing] = await db
+    .select({ id: profiles.id })
+    .from(profiles)
+    .where(and(eq(sql`lower(${profiles.email})`, email), or(ne(profiles.role, 'student'), isNull(profiles.phone))));
   const id = existing?.id ?? (await provision({ email }));
   let profile = await ensureProfile(db, { id, phone: null, email });
   if (profile.role === 'student') profile = await setProfileRole(db, id, 'teacher');
