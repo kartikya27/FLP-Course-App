@@ -133,7 +133,7 @@ const playback =
     ? createBunnyPlayback({
         cdnHost: env.BUNNY_STREAM_CDN_HOST,
         tokenKey: env.BUNNY_STREAM_TOKEN_KEY,
-        referer: env.BUNNY_STREAM_REFERER,
+        referer: env.BUNNY_STREAM_REFERER === 'off' ? undefined : env.BUNNY_STREAM_REFERER,
       })
     : env.APP_ENV === 'production'
       ? undefined

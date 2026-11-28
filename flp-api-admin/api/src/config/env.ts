@@ -52,8 +52,13 @@ const envSchema = z
     // Bunny CDN host of that library (e.g. vz-xxxx.b-cdn.net) and its token authentication key.
     BUNNY_STREAM_CDN_HOST: optional(z.string()),
     BUNNY_STREAM_TOKEN_KEY: optional(z.string()),
-    // Set when the Stream library blocks direct access unless the Referer is on its allowed list.
-    BUNNY_STREAM_REFERER: optional(z.url()),
+    // The Referer the app sends with video requests. FLP's Stream library refuses requests without
+    // an allowed Referer (phones send none), and Bunny's own player domain is always allowed.
+    // "off" sends none (only if the library accepts requests without a Referer).
+    BUNNY_STREAM_REFERER: z.preprocess(
+      blankToUndefined,
+      z.union([z.literal('off'), z.url()]).default('https://iframe.mediadelivery.net/'),
+    ),
     // Bunny Storage zone that keeps lesson PDFs private: its name, its password (FTP & API access),
     // and its main region code when not Falkenstein (e.g. sg, ny, uk).
     BUNNY_STORAGE_ZONE: optional(z.string()),

@@ -98,4 +98,11 @@ describe('loadEnv', () => {
       expect(() => loadEnv({ ...required, DEMO_TEACHER_PASSWORD: 'teacher1234' })).toThrow(/DEMO_AUTH_SECRET/);
     });
   });
+
+  it("sends Bunny's player domain as the video Referer unless told otherwise", () => {
+    expect(loadEnv(required).BUNNY_STREAM_REFERER).toBe('https://iframe.mediadelivery.net/');
+    expect(loadEnv({ ...required, BUNNY_STREAM_REFERER: 'off' }).BUNNY_STREAM_REFERER).toBe('off');
+    expect(loadEnv({ ...required, BUNNY_STREAM_REFERER: 'https://flp.test/' }).BUNNY_STREAM_REFERER).toBe('https://flp.test/');
+    expect(() => loadEnv({ ...required, BUNNY_STREAM_REFERER: 'nope' })).toThrow(/BUNNY_STREAM_REFERER/);
+  });
 });
