@@ -3,12 +3,14 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
 import {
+  batches,
   courseSections,
   courses,
   doubtReplies,
   doubts,
   lessons,
   profiles,
+  teachers,
   type Profile,
 } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
@@ -30,16 +32,38 @@ const doubtItemSchema = z.object({
   lastActivityAt: z.date(),
 });
 
+// The courses a teacher teaches: as the course's teacher, or as teacher of a batch on it.
+const taughtCourseIds = (profileId: string) => sql`(
+  select c.id from ${courses} c join ${teachers} t on t.id = c.teacher_id
+    where t.profile_id = ${profileId} and t.status = 'active'
+  union
+  select b.course_id from ${batches} b join ${teachers} t on t.id = b.teacher_id
+    where t.profile_id = ${profileId} and t.status = 'active' and b.course_id is not null
+)`;
+
+async function teachesCourse(db: Db, profile: Profile, courseId: string): Promise<boolean> {
+  if (profile.role !== 'teacher') return false;
+  const [row] = await db
+    .select({ id: courses.id })
+    .from(courses)
+    .where(and(eq(courses.id, courseId), sql`${courses.id} in ${taughtCourseIds(profile.id)}`));
+  return Boolean(row);
+}
+
+// Who may read a course's Q&A: its students, its teachers and the admin. Returns whether this
+// person answers as FLP staff.
 async function requireCourseAccess(db: Db, profile: Profile, courseId: string) {
   const [course] = await db
     .select({ id: courses.id, title: courses.title })
     .from(courses)
     .where(and(eq(courses.id, courseId), inArray(courses.status, ['published', 'archived'])));
   if (!course) throw new AppError(404, 'COURSE_NOT_FOUND', 'This course is not available');
-  if (profile.role !== 'admin' && !(await activeCourseEnrollment(db, profile.id, courseId))) {
+  if (profile.role === 'admin') return { ...course, isStaff: true };
+  if (await teachesCourse(db, profile, courseId)) return { ...course, isStaff: true };
+  if (!(await activeCourseEnrollment(db, profile.id, courseId))) {
     throw new AppError(403, 'NO_ACCESS', "Buy the course to see its Q&A");
   }
-  return course;
+  return { ...course, isStaff: false };
 }
 
 const replyCount = sql<number>`(select count(*)::int from ${doubtReplies} where ${doubtReplies.doubtId} = ${doubts.id})`;
@@ -151,8 +175,8 @@ export const doubtsRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db 
   async function loadDoubt(profile: Profile, id: string) {
     const [row] = await doubtRows(db).where(eq(doubts.id, id));
     if (!row) throw new AppError(404, 'DOUBT_NOT_FOUND', 'This doubt was not found');
-    await requireCourseAccess(db, profile, row.doubt.courseId);
-    return row;
+    const { isStaff } = await requireCourseAccess(db, profile, row.doubt.courseId);
+    return { ...row, isStaff };
   }
 
   app.get(
@@ -212,7 +236,8 @@ export const doubtsRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db 
     },
     async (request, reply) => {
       const row = await loadDoubt(request.profile, request.params.id);
-      const isStaff = request.profile.role === 'admin';
+      // An admin's or the course teacher's reply answers the doubt.
+      const isStaff = row.isStaff;
       const created = await db.transaction(async (tx) => {
         const [r] = await tx
           .insert(doubtReplies)
@@ -240,6 +265,35 @@ export const doubtsRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db 
         isMine: true,
         createdAt: created.createdAt,
       });
+    },
+  );
+
+  // Doubts to answer: every course's for the admin, a teacher's own courses' for a teacher.
+  app.get(
+    '/v1/staff/doubts',
+    {
+      onRequest: [app.authenticate, app.requireStaff],
+      schema: {
+        querystring: z.object({ status: z.enum(['open', 'answered']).optional() }),
+        response: {
+          200: z.array(doubtItemSchema.extend({ course: z.object({ id: z.uuid(), title: z.string() }) })),
+        },
+      },
+    },
+    async (request) => {
+      const found = await doubtRows(db)
+        .where(
+          and(
+            request.query.status ? eq(doubts.status, request.query.status) : undefined,
+            request.teacher ? sql`${doubts.courseId} in ${taughtCourseIds(request.profile.id)}` : undefined,
+          ),
+        )
+        .orderBy(desc(doubts.lastActivityAt))
+        .limit(50);
+      return found.map((r) => ({
+        ...toItem(r, request.profile.id),
+        course: { id: r.doubt.courseId, title: r.courseTitle },
+      }));
     },
   );
 

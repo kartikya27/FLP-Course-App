@@ -1,0 +1,27 @@
+---
+name: project-flp-phase-3-state
+description: "FLP course app state after Phase 3 and the watch-to-unlock work (2026-11-27): what's pending, test setup quirks"
+metadata:
+  node_type: memory
+  type: project
+  originSessionId: 96292ad8-f1ed-432e-a3b7-31a264e943c8
+  modified: 2026-11-27T10:47:28.927Z
+---
+
+Phase 3 (teachers, batches, Zoom, recordings, batch chat, redesign) was built 2026-11-25. On 2026-11-27 the watch-to-unlock rules were added: server-credited watching (max 2.25x real time, migration 0004), lessons unlock in order, live classes visible only to students with access, Android FLAG_SECURE while videos play, and a 2 s splash hold.
+
+Pending on the owner's side:
+- Zoom keys (Server-to-Server OAuth, webhook secret, Meeting SDK). Cloud recording needs a paid Zoom plan.
+- Hosted (Supabase) DB needs migration 0004 applied before deploying the new API.
+- Bunny Stream library has token auth OFF and blocks requests without an allowed Referer. Local `.env` sets BUNNY_STREAM_REFERER=https://iframe.mediadelivery.net/ as a stopgap; better is token auth ON in Bunny.
+- Razorpay test keys are in local api/.env only; .env.hostinger has them commented.
+
+Test setup quirks:
+- Emulator: AVD FLP_Phone_API_36 (created by hand, 4 cores, 3 GB, gpu host). Software GPU (swiftshader) made Razorpay's WebView freeze the emulator.
+- Razorpay rejects 9876543210 as a contact number (looks fake), so its prefill is ignored for the demo student.
+- Lesson "Welcome and what you will build" in local DB points at a real 30 s Bunny video "FLP test - sample lesson" (id 7fd29a51…); other demo lessons have fake Bunny ids and show the "couldn't be played" error.
+- The local Postgres service can fail after a reboot because of a stale postmaster.pid in /usr/local/var/postgresql@17.
+
+**Why:** These block live classes, recordings and production deploys from working end to end.
+
+**How to apply:** Check these first when the owner reports Zoom, video playback, payment or emulator problems. Related: [[feedback-proceed-with-own-picks]], [[feedback-basic-ux-norms]].

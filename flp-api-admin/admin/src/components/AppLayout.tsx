@@ -105,6 +105,7 @@ export function AppLayout() {
             { to: '/teaching', label: 'Today', icon: CalendarClock },
             { to: '/batches', label: 'My batches', icon: MessagesSquare, badge: unread },
             { to: '/live-classes', label: 'My classes', icon: Radio },
+            { to: '/doubts', label: 'Doubts', icon: MessageCircleQuestion },
           ],
         },
         { title: 'Account', items: [{ to: '/settings', label: 'Settings', icon: Settings }] },

@@ -2,6 +2,7 @@ import { MessageCircleQuestion, MessageSquare } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { useAdminDoubts } from '@/api/hooks'
+import { useAuth } from '@/auth/AuthProvider'
 import { PageHeader } from '@/components/PageHeader'
 import { EmptyState, ErrorState, LoadingRows } from '@/components/States'
 import { StatusBadge } from '@/components/StatusBadge'
@@ -19,10 +20,18 @@ const filters: Array<{ value: Filter; label: string }> = [
 export function DoubtsPage() {
   const [status, setStatus] = useState<Filter>('open')
   const doubts = useAdminDoubts(status)
+  const isTeacher = useAuth().status === 'teacher'
 
   return (
     <>
-      <PageHeader title="Doubts" description="Questions students ask in each course's Q&A. Your answers show with an FLP team badge." />
+      <PageHeader
+        title="Doubts"
+        description={
+          isTeacher
+            ? "Questions students ask in the courses you teach. Your answers show with your name and a teacher badge."
+            : "Questions students ask in each course's Q&A. Your answers show with an FLP team badge."
+        }
+      />
       <div className="bg-muted mb-4 inline-flex rounded-lg p-1" role="tablist">
         {filters.map((f) => (
           <button

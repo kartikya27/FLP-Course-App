@@ -33,6 +33,9 @@ export const appRoutes: RouteObject[] = [
           { path: 'batches', element: <BatchesPage /> },
           { path: 'batches/:id', element: <BatchDetailPage /> },
           { path: 'settings', element: <SettingsPage /> },
+          // Teachers answer doubts in their own courses; the admin sees all.
+          { path: 'doubts', element: <DoubtsPage /> },
+          { path: 'doubts/:id', element: <DoubtThreadPage /> },
           {
             element: <AdminOnly />,
             children: [
@@ -44,8 +47,6 @@ export const appRoutes: RouteObject[] = [
               { path: 'students', element: <StudentsPage /> },
               { path: 'students/:id', element: <StudentDetailPage /> },
               { path: 'orders', element: <OrdersPage /> },
-              { path: 'doubts', element: <DoubtsPage /> },
-              { path: 'doubts/:id', element: <DoubtThreadPage /> },
             ],
           },
         ],

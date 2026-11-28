@@ -306,6 +306,16 @@ describe('BatchDetailPage chat', () => {
     [`POST /v1/staff/batches/${batchId}/messages`]: { ...question, id: 'new', kind: 'announcement' },
   }
 
+  it("doesn't show a teacher the students' mobile numbers", async () => {
+    routeApi(apiFetch, routes)
+    renderPage(<BatchDetailPage />, { path: '/batches/:id', at: `/batches/${batchId}`, role: 'teacher' })
+
+    await userEvent.click(await screen.findByRole('tab', { name: /Students/ }))
+
+    expect(await screen.findByRole('columnheader', { name: 'Student' })).toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: 'Mobile' })).toBeNull()
+  })
+
   it('posts an announcement to everyone', async () => {
     routeApi(apiFetch, routes)
     renderPage(<BatchDetailPage />, { path: '/batches/:id', at: `/batches/${batchId}`, role: 'teacher' })

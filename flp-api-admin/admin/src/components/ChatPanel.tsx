@@ -179,7 +179,7 @@ export function ChatPanel({ batchId, members }: { batchId: string; members: Batc
               <option value={EVERYONE}>Everyone in the batch</option>
               {members.map((m) => (
                 <option key={m.id} value={m.id}>
-                  Only {m.fullName ?? m.phone}
+                  Only {m.fullName ?? m.phone ?? 'this student'}
                 </option>
               ))}
             </NativeSelect>

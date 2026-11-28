@@ -309,7 +309,7 @@ export function useAdminOrders(status?: OrderStatus) {
 export function useAdminDoubts(status?: 'open' | 'answered') {
   return useQuery({
     queryKey: keys.doubts(status),
-    queryFn: () => apiFetch<AdminDoubt[]>(`/v1/admin/doubts${status ? `?status=${status}` : ''}`),
+    queryFn: () => apiFetch<AdminDoubt[]>(`/v1/staff/doubts${status ? `?status=${status}` : ''}`),
   })
 }
 

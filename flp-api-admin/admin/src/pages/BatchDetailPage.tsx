@@ -263,7 +263,8 @@ function StudentsTab({ detail, isAdmin }: { detail: BatchDetail; isAdmin: boolea
           <TableHeader>
             <TableRow>
               <TableHead>Student</TableHead>
-              <TableHead>Mobile</TableHead>
+              {/* Students' numbers are for the admin only. */}
+              {isAdmin ? <TableHead>Mobile</TableHead> : null}
               <TableHead>Joined the batch</TableHead>
               {isAdmin ? <TableHead className="w-12" /> : null}
             </TableRow>
@@ -272,7 +273,7 @@ function StudentsTab({ detail, isAdmin }: { detail: BatchDetail; isAdmin: boolea
             {detail.members.map((m) => (
               <TableRow key={m.id}>
                 <TableCell className="font-medium">{m.fullName ?? 'No name yet'}</TableCell>
-                <TableCell className="text-sm">{formatPhone(m.phone)}</TableCell>
+                {isAdmin ? <TableCell className="text-sm">{formatPhone(m.phone)}</TableCell> : null}
                 <TableCell className="text-muted-foreground text-sm">{formatIstDate(m.addedAt)}</TableCell>
                 {isAdmin ? (
                   <TableCell>

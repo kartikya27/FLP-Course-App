@@ -86,7 +86,9 @@ export const batchesStaffRoutes: FastifyPluginAsyncZod<{ db: Db; zoomApi?: ZoomA
           .orderBy(asc(profiles.fullName)),
         staffRows(db).where(eq(liveClasses.batchId, batch.id)).orderBy(asc(liveClasses.startsAt)),
       ]);
-      return { batch: toBatchListItem(row!), members, sessions: sessions.map((s) => toStaffDto(s)) };
+      // Teachers don't get students' phone numbers; only the admin does.
+      const visibleMembers = request.teacher ? members.map((m) => ({ ...m, phone: null })) : members;
+      return { batch: toBatchListItem(row!), members: visibleMembers, sessions: sessions.map((s) => toStaffDto(s)) };
     },
   );
 
