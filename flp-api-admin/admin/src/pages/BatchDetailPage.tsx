@@ -123,7 +123,7 @@ function SessionsForm({ batchId, onDone }: { batchId: string; onDone: () => void
         <Label htmlFor="session-zoom">Create the Zoom meetings automatically</Label>
       </div>
       {!staff.data?.zoomConnected ? (
-        <p className="text-muted-foreground text-xs">Zoom isn’t connected yet; add the Zoom keys to api/.env to create meetings from here.</p>
+        <p className="text-muted-foreground text-xs">Zoom isn’t connected yet. Add the ZOOM_ keys to the API server’s environment (Hostinger) and redeploy to create meetings from here.</p>
       ) : null}
       {error ? <p className="text-destructive text-sm">{error}</p> : null}
       <DialogFooter>

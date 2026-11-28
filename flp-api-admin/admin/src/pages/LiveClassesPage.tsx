@@ -172,7 +172,7 @@ function ClassForm({ liveClass, onDone }: { liveClass: AdminLiveClass | null; on
             </Field>
           </div>
         ) : !staff.data?.zoomConnected && !hasOwnMeeting ? (
-          <p className="mt-2 text-xs text-amber-700">Zoom isn’t connected yet. Add the Zoom keys to api/.env, or turn this off and enter a meeting ID.</p>
+          <p className="mt-2 text-xs text-amber-700">Zoom isn’t connected yet. Add the ZOOM_ keys to the API server’s environment (Hostinger) and redeploy, or turn this off and enter a meeting ID.</p>
         ) : (
           <p className="text-muted-foreground mt-2 text-xs">Recorded to the cloud and saved for students after the class.</p>
         )}
