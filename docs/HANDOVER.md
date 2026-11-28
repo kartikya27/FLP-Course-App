@@ -120,8 +120,11 @@ Hosting:
 ## 4. What is pending
 
 **For the owner to set up:**
-- Hosted Supabase database: run the migrations before deploying this API. `db:migrate` applies every pending one (`0004`–`0006`; `0006` adds login codes): `DATABASE_URL='…:5432/postgres' npm run db:migrate -w api` from `flp-api-admin`.
-- Then push `main` and redeploy the API on Hostinger and the admin panel on Vercel.
+- Done 2026-11-28: the hosted database has every migration up to `0006`, and commit `ab9cdd1` is live. Pushing `main` redeploys both sites by themselves (Hostinger in about 80 s, Vercel in a few minutes). For the next migration, use the Session pooler (port 5432) from your laptop before pushing.
+- **Rotate the Supabase database password.** The GitHub repo is public, and an old commit has a test string almost identical to it. Supabase → Database → Settings → Reset password, then update `DATABASE_URL` on Hostinger and in `api/.env`. Don't reuse that password family for Zoom or Razorpay secrets.
+- The live addresses:
+  - API: `https://solid-aliceblue-ant-47.hostingersite.com`
+  - Admin panel: `https://flp-course-app.vercel.app`
 - WhatsApp, SMS and email keys (deploy guide §6c):
   - Meta: Phone number ID, a permanent System User token, and an approved **authentication** template with a copy-code button.
   - Zoho CPaaS: SMS key, sender and DLT template; email key and a verified domain.
