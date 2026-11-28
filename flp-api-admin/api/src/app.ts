@@ -23,6 +23,7 @@ import { appConfigRoutes, type AppConfig } from './modules/app-config/app-config
 import type { Mailer } from './modules/messaging/messaging.js';
 import type { DeleteAuthUser, ProvisionAuthUser } from './modules/auth/demo-auth.js';
 import { adminDeleteRoutes } from './modules/admin/delete.admin.routes.js';
+import { attendanceRoutes } from './modules/attendance/attendance.routes.js';
 import { catalogRoutes } from './modules/catalog/catalog.routes.js';
 import { doubtsRoutes } from './modules/doubts/doubts.routes.js';
 import { learningRoutes } from './modules/learning/learning.routes.js';
@@ -166,6 +167,7 @@ export async function buildApp(opts: BuildAppOptions) {
   await app.register(batchesAdminRoutes, { db: opts.db });
   await app.register(batchesStaffRoutes, { db: opts.db, zoomApi: opts.zoomApi });
   await app.register(batchesStudentRoutes, { db: opts.db });
+  await app.register(attendanceRoutes, { db: opts.db });
 
   return app;
 }

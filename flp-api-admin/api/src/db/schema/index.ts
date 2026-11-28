@@ -1,4 +1,5 @@
 export * from './admin.js';
+export * from './attendance.js';
 export * from './batches.js';
 export * from './catalog.js';
 export * from './commerce.js';

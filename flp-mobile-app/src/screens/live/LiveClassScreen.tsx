@@ -5,6 +5,7 @@ import { useJoinLiveClass, useLiveClass } from '../../api/hooks';
 import { ApiError } from '../../lib/api-error';
 import { formatDuration, formatIstDateTime, formatIstTime, formatPrice, startsIn } from '../../lib/format';
 import type { AppScreenProps } from '../../navigation/types';
+import { AttendanceCard } from '../../ui/AttendanceCard';
 import { Button } from '../../ui/Button';
 import { LiveStatusBadge } from '../../ui/LiveClassCard';
 import { ErrorView, LoadingView } from '../../ui/StateViews';
@@ -84,6 +85,8 @@ export function LiveClassScreen({ navigation, route }: AppScreenProps<'LiveClass
             </View>
           ) : null}
         </View>
+
+        {c.attendance && c.status !== 'cancelled' ? <AttendanceCard classId={c.id} attendance={c.attendance} /> : null}
 
         {recordings.length ? (
           <View style={styles.recordings}>

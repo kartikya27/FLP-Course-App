@@ -1,6 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import type {
+  AttendanceClass,
+  AttendanceMode,
+  AttendanceSheet,
+  AttendanceStatus,
+  BatchRegister,
   Batch,
   BatchDetail,
   BatchStatus,
@@ -49,6 +54,9 @@ export const keys = {
   messages: (batchId: string) => ['batch-messages', batchId] as const,
   staffLive: (scope: 'upcoming' | 'past') => ['staff-live', scope] as const,
   recordings: (classId: string) => ['recordings', classId] as const,
+  attendanceClasses: (batchId?: string) => ['attendance-classes', batchId ?? 'all'] as const,
+  attendanceSheet: (classId: string) => ['attendance-sheet', classId] as const,
+  register: (batchId: string) => ['attendance-register', batchId] as const,
 }
 
 export function useDashboard() {
@@ -413,7 +421,64 @@ export const useSaveBatch = () =>
   )
 
 export const useAddBatchMember = (batchId: string) =>
-  useBatchMutation((userId: string) => apiFetch(`/v1/admin/batches/${batchId}/members`, json('POST', { userId })))
+  useBatchMutation(({ userId, mode }: { userId: string; mode: AttendanceMode }) =>
+    apiFetch(`/v1/admin/batches/${batchId}/members`, json('POST', { userId, mode })),
+  )
+
+// A member's usual way of attending (teachers and the admin).
+export function useSetMemberMode(batchId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ userId, mode }: { userId: string; mode: AttendanceMode }) =>
+      apiFetch(`/v1/staff/batches/${batchId}/members/${userId}`, json('PATCH', { mode })),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: keys.staffBatch(batchId) })
+      client.invalidateQueries({ queryKey: keys.register(batchId) })
+      client.invalidateQueries({ queryKey: ['attendance-sheet'] })
+    },
+  })
+}
+
+// Classes to take attendance for (started or about to), newest first.
+export function useAttendanceClasses(batchId?: string) {
+  return useQuery({
+    queryKey: keys.attendanceClasses(batchId),
+    queryFn: () => apiFetch<AttendanceClass[]>(`/v1/staff/attendance/classes${batchId ? `?batchId=${batchId}` : ''}`),
+  })
+}
+
+export function useAttendanceSheet(classId: string) {
+  return useQuery({
+    queryKey: keys.attendanceSheet(classId),
+    queryFn: () => apiFetch<AttendanceSheet>(`/v1/staff/live-classes/${classId}/attendance`),
+    // Students joining from the app show up on their own.
+    refetchInterval: 30_000,
+  })
+}
+
+export interface AttendanceMarkInput {
+  userId: string
+  status: AttendanceStatus | null
+  mode?: AttendanceMode
+}
+
+export function useMarkAttendance(classId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (marks: AttendanceMarkInput[]) =>
+      apiFetch<AttendanceSheet>(`/v1/staff/live-classes/${classId}/attendance`, json('PUT', { marks })),
+    onSuccess: (sheet) => {
+      client.setQueryData(keys.attendanceSheet(classId), sheet)
+      client.invalidateQueries({ queryKey: ['attendance-classes'] })
+      client.invalidateQueries({ queryKey: ['attendance-register'] })
+      client.invalidateQueries({ queryKey: ['staff-batch'] })
+    },
+  })
+}
+
+export function useBatchRegister(batchId: string) {
+  return useQuery({ queryKey: keys.register(batchId), queryFn: () => apiFetch<BatchRegister>(`/v1/staff/batches/${batchId}/attendance`) })
+}
 
 export const useRemoveBatchMember = (batchId: string) =>
   useBatchMutation((userId: string) => apiFetch(`/v1/admin/batches/${batchId}/members/${userId}`, { method: 'DELETE' }))

@@ -167,7 +167,12 @@ export const batchesAdminRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app,
     '/v1/admin/batches/:id/members',
     {
       ...admin,
-      schema: { params: id, body: z.object({ userId: z.uuid() }), response: { 201: z.object({ ok: z.literal(true) }) } },
+      schema: {
+        params: id,
+        // offline: the student comes to the classroom; the teacher marks their attendance.
+        body: z.object({ userId: z.uuid(), mode: z.enum(['online', 'offline']).default('online') }),
+        response: { 201: z.object({ ok: z.literal(true) }) },
+      },
     },
     async (request, reply) => {
       const batch: Batch = await findBatch(db, request.params.id);
@@ -190,14 +195,16 @@ export const batchesAdminRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app,
             .where(eq(batchMembers.batchId, batch.id));
           if (count!.n >= batch.capacity) throw new AppError(409, 'BATCH_FULL', `This batch is full (${batch.capacity} students)`);
         }
-        await tx.insert(batchMembers).values({ batchId: batch.id, userId: student.id, addedBy: request.profile.id });
+        await tx
+          .insert(batchMembers)
+          .values({ batchId: batch.id, userId: student.id, addedBy: request.profile.id, mode: request.body.mode });
       });
       await recordAudit(db, {
         adminId: request.profile.id,
         action: 'batch.member_add',
         entityType: 'batch',
         entityId: batch.id,
-        details: { userId: student.id },
+        details: { userId: student.id, mode: request.body.mode },
       });
       return reply.status(201).send({ ok: true as const });
     },

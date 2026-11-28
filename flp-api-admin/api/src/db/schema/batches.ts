@@ -43,6 +43,10 @@ export const batches = pgTable(
   ],
 ).enableRLS();
 
+// How a batch student attends: online (joins the Zoom class from the app) or offline (in the
+// classroom; the teacher marks their attendance).
+export const attendanceMode = pgEnum('attendance_mode', ['online', 'offline']);
+
 export const batchMembers = pgTable(
   'batch_members',
   {
@@ -54,6 +58,8 @@ export const batchMembers = pgTable(
       .references(() => profiles.id, { onDelete: 'cascade' }),
     addedBy: uuid('added_by').references(() => profiles.id, { onDelete: 'set null' }),
     addedAt: timestamp('added_at', { withTimezone: true }).notNull().defaultNow(),
+    // The student's usual way of attending; they can change it for a single class.
+    mode: attendanceMode('mode').notNull().default('online'),
   },
   (t) => [primaryKey({ columns: [t.batchId, t.userId] }), index('batch_members_user_idx').on(t.userId)],
 ).enableRLS();

@@ -14,6 +14,7 @@ import {
   type Profile,
 } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
+import { myAttendance, recordJoin, studentAttendance } from '../attendance/attendance.repo.js';
 import { enrolledCourseIds, enrolledLiveClassIds, hasLiveClassAccess, memberBatchIds } from '../access/access.repo.js';
 import { classWindow, effectiveStatus, endsAtSql } from './live-time.js';
 import type { ZoomSigner } from './zoom.js';
@@ -172,7 +173,20 @@ export const liveRoutes: FastifyPluginAsyncZod<{ db: Db; zoom?: ZoomSigner }> = 
       onRequest: app.authenticate,
       schema: {
         params: z.object({ id: z.uuid() }),
-        response: { 200: liveClassSchema.extend({ recordings: z.array(recordingSchema) }) },
+        response: {
+          200: liveClassSchema.extend({
+            recordings: z.array(recordingSchema),
+            // A batch student's attendance for this class; null for other classes and people.
+            attendance: z
+              .object({
+                mode: z.enum(['online', 'offline']),
+                modeChosen: z.boolean(),
+                status: z.enum(['present', 'absent']).nullable(),
+                canChangeMode: z.boolean(),
+              })
+              .nullable(),
+          }),
+        },
       },
     },
     async (request) => {
@@ -185,8 +199,19 @@ export const liveRoutes: FastifyPluginAsyncZod<{ db: Db; zoom?: ZoomSigner }> = 
             .where(and(eq(classRecordings.liveClassId, row.liveClass.id), eq(classRecordings.status, 'ready')))
             .orderBy(asc(classRecordings.startedAt))
         : [];
+      const c = row.liveClass;
+      const [member] = c.batchId
+        ? await db
+            .select({ mode: batchMembers.mode })
+            .from(batchMembers)
+            .where(and(eq(batchMembers.batchId, c.batchId), eq(batchMembers.userId, request.profile.id)))
+        : [];
+      const attendance = member
+        ? studentAttendance(c, (await myAttendance(db, request.profile.id, [c.id])).get(c.id), member.mode)
+        : null;
       return {
         ...toDto(row, access, Date.now()),
+        attendance,
         recordings: recordings.map((r) => ({
           id: r.id,
           startedAt: r.startedAt,
@@ -234,6 +259,9 @@ export const liveRoutes: FastifyPluginAsyncZod<{ db: Db; zoom?: ZoomSigner }> = 
       if (!c.zoomMeetingId || (!zoom && !c.zoomJoinUrl)) {
         throw new AppError(503, 'LIVE_NOT_CONFIGURED', "Live classes aren't connected to Zoom yet");
       }
+
+      // Joining from the app marks a batch student present (online).
+      if (request.profile.role === 'student') await recordJoin(db, c.id, request.profile.id);
 
       return {
         meetingNumber: c.zoomMeetingId,

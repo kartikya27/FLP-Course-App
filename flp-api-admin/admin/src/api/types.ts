@@ -207,11 +207,17 @@ export interface Batch {
   unreadCount?: number
 }
 
+export type AttendanceMode = 'online' | 'offline'
+export type AttendanceStatus = 'present' | 'absent'
+
 export interface BatchMember {
   id: string
   fullName: string | null
   phone: string | null
   addedAt: string
+  // Usual way of attending: online (joins from the app) or offline (classroom).
+  mode: AttendanceMode
+  attendance: { held: number; present: number; percent: number | null }
 }
 
 export interface BatchDetail {
@@ -241,4 +247,62 @@ export interface ClassRecording {
   endedAt: string | null
   fileSize: number | null
   error: string | null
+}
+
+export interface AttendanceClass {
+  id: string
+  title: string
+  startsAt: string
+  endsAt: string
+  status: LiveStatus
+  batch: { id: string; name: string } | null
+  teacherName: string | null
+  students: number
+  present: number
+  absent: number
+}
+
+export interface AttendanceStudent {
+  userId: string
+  fullName: string | null
+  // null when not (or no longer) a member of the batch.
+  memberMode: AttendanceMode | null
+  mode: AttendanceMode
+  // The student picked online/offline for this class in the app.
+  modeChosen: boolean
+  status: AttendanceStatus | null
+  // Marked by joining from the app, not by a teacher.
+  auto: boolean
+  markedByName: string | null
+  markedAt: string | null
+  joinedAt: string | null
+}
+
+export interface AttendanceSheet {
+  liveClass: {
+    id: string
+    title: string
+    startsAt: string
+    endsAt: string
+    status: LiveStatus
+    batch: { id: string; name: string } | null
+    teacherName: string | null
+  }
+  canMark: boolean
+  counts: { total: number; present: number; absent: number; unmarked: number; offline: number }
+  students: AttendanceStudent[]
+}
+
+export interface BatchRegister {
+  classes: Array<{ id: string; title: string; startsAt: string; held: boolean }>
+  students: Array<{
+    userId: string
+    fullName: string | null
+    mode: AttendanceMode
+    held: number
+    present: number
+    absent: number
+    percent: number | null
+    marks: Record<string, { status: AttendanceStatus | null; mode: AttendanceMode }>
+  }>
 }

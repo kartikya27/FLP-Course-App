@@ -117,6 +117,26 @@ Hosting:
   - Help contacts come from the API; "Please update the app" below `MIN_APP_VERSION`.
 - Admin panel: **Email me a login code** on the login page when email is on.
 
+**2026-11-28: attendance, offline students, and lesson videos on phones.**
+- **Videos:** lessons now play on phones. Bunny refused requests without an allowed Referer, and phones send none. The API now tells the app to send Bunny's player domain (`BUNNY_STREAM_REFERER`, default on). This was a server-only fix.
+- **Attendance** (migration **`0007`**: `class_attendance`, and `batch_members.mode`):
+  - Each batch member is **Online** or **Offline**. The admin picks it when adding a student, and a teacher can change it.
+  - Pressing **Join** in the app marks a student present (online).
+  - Before a class ends, a student can choose **Offline** for that class in the app. The teacher then marks them.
+  - Teachers and the admin mark Present or Absent, or clear a mark, from 15 minutes before the start. A teacher's mark is never overwritten by a later Join.
+- **Admin panel:**
+  - Sidebar → **Attendance** lists classes; each opens a sheet with bulk "mark the rest present/absent".
+  - Batch → Students shows usual mode and attendance %.
+  - Batch → **Attendance** tab is the register (P/A per class).
+  - Classes have an **Attendance** button.
+- **App 1.2** (versionCode 3):
+  - The class page has a "How will you attend? Online / Offline" card, or the mark once taken.
+  - Batch → Classes shows the student's attendance % and PRESENT / ABSENT / OFFLINE badges.
+- **API:**
+  - Staff: `GET /v1/staff/attendance/classes`, `GET|PUT /v1/staff/live-classes/:id/attendance`, `GET /v1/staff/batches/:id/attendance`, `PATCH /v1/staff/batches/:id/members/:userId`.
+  - Student: `PUT /v1/live-classes/:id/attendance-mode`.
+  - `POST /v1/admin/batches/:id/members` takes `mode`.
+
 ## 4. What is pending
 
 **For the owner to set up:**
@@ -138,7 +158,7 @@ Hosting:
   - Set `CORS_ORIGINS` to the real admin panel address. The template still says `REPLACE-WITH-YOUR-VERCEL-ADDRESS`.
   - Set `BUNNY_STREAM_LIBRARY_ID` and `BUNNY_STREAM_API_KEY` so video uploads work.
   - Redeploy the API and the admin panel after the latest pushes.
-- Bunny: token auth is OFF and the library blocks requests without an allowed Referer. Local `.env` uses `BUNNY_STREAM_REFERER=https://iframe.mediadelivery.net/` as a stopgap. The better fix is to turn token auth ON.
+- Bunny: token authentication is OFF, so anyone who knows a video ID (and sends the Bunny player Referer) can fetch the video. The API already signs every link: turn token authentication ON in Bunny → Stream → library → Security.
 - Razorpay test keys exist only in local `api/.env`; in `.env.hostinger` they are commented out.
 - Support contacts: set `SUPPORT_*` on the API (no app build needed). `flp-mobile-app/src/config/app.ts` → `SUPPORT` is only the fallback. The Help page hides empty ones.
 - Keep `APP_VERSION` in that file the same as `versionName` in `android/app/build.gradle`.

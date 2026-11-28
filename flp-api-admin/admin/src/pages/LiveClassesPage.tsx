@@ -1,5 +1,6 @@
-import { Ban, Pencil, Plus, Radio, Users } from 'lucide-react'
+import { Ban, ClipboardCheck, Pencil, Plus, Radio, Users } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
 import {
   useAdminBatches,
@@ -31,6 +32,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { errorMessage } from '@/lib/error-message'
 import { formatIstDay, formatIstTime, formatPrice, fromIstInput, paiseToRupees, rupeesToPaise, toIstInput } from '@/lib/format'
+import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
 
 type Scope = 'upcoming' | 'past'
@@ -204,6 +206,7 @@ export function LiveClassesPage() {
   const teacherClasses = useStaffLiveClasses(scope, !isAdmin)
   const classes = isAdmin ? adminClasses : teacherClasses
   const cancel = useCancelLiveClass()
+  const now = useNow()
   const [editing, setEditing] = useState<AdminLiveClass | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
 
@@ -301,6 +304,13 @@ export function LiveClassesPage() {
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center justify-end gap-1">
+                        {c.status !== 'cancelled' && now >= new Date(c.startsAt).getTime() - 15 * 60 * 1000 ? (
+                          <Button asChild size="sm" variant="outline">
+                            <Link to={`/attendance/${c.id}`}>
+                              <ClipboardCheck className="size-3.5" /> Attendance
+                            </Link>
+                          </Button>
+                        ) : null}
                         <ClassActions liveClass={c} compact />
                         {editable ? (
                           <>

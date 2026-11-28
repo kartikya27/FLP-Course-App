@@ -6,6 +6,7 @@ import { batchMembers, batchMessages, batches, liveClasses, profiles, teachers }
 import { AppError } from '../../lib/errors.js';
 import { formatIstDateTime } from '../../lib/ist.js';
 import { recordAudit } from '../admin/audit.js';
+import { batchRegister } from '../attendance/attendance.repo.js';
 import { staffLiveClassSchema, staffRows, toStaffDto } from '../live/live.staff.dto.js';
 import { createClassMeeting, meetingColumns, requireZoom } from '../live/zoom-meetings.js';
 import type { ZoomApi, ZoomMeeting } from '../zoom/zoom-api.js';
@@ -67,7 +68,16 @@ export const batchesStaffRoutes: FastifyPluginAsyncZod<{ db: Db; zoomApi?: ZoomA
           200: z.object({
             batch: batchListItemSchema,
             members: z.array(
-              z.object({ id: z.uuid(), fullName: z.string().nullable(), phone: z.string().nullable(), addedAt: z.date() }),
+              z.object({
+                id: z.uuid(),
+                fullName: z.string().nullable(),
+                phone: z.string().nullable(),
+                addedAt: z.date(),
+                // Usual way of attending: online (app) or offline (classroom).
+                mode: z.enum(['online', 'offline']),
+                // Over the batch's classes that are over.
+                attendance: z.object({ held: z.number().int(), present: z.number().int(), percent: z.number().int().nullable() }),
+              }),
             ),
             sessions: z.array(staffLiveClassSchema),
           }),
@@ -79,15 +89,24 @@ export const batchesStaffRoutes: FastifyPluginAsyncZod<{ db: Db; zoomApi?: ZoomA
       const [[row], members, sessions] = await Promise.all([
         batchRows(db).where(eq(batches.id, batch.id)),
         db
-          .select({ id: profiles.id, fullName: profiles.fullName, phone: profiles.phone, addedAt: batchMembers.addedAt })
+          .select({
+            id: profiles.id,
+            fullName: profiles.fullName,
+            phone: profiles.phone,
+            addedAt: batchMembers.addedAt,
+            mode: batchMembers.mode,
+          })
           .from(batchMembers)
           .innerJoin(profiles, eq(batchMembers.userId, profiles.id))
           .where(eq(batchMembers.batchId, batch.id))
           .orderBy(asc(profiles.fullName)),
         staffRows(db).where(eq(liveClasses.batchId, batch.id)).orderBy(asc(liveClasses.startsAt)),
       ]);
+      const register = await batchRegister(db, batch.id);
+      const totals = new Map(register.students.map((s) => [s.userId, { held: s.held, present: s.present, percent: s.percent }]));
+      const withAttendance = members.map((m) => ({ ...m, attendance: totals.get(m.id) ?? { held: 0, present: 0, percent: null } }));
       // Teachers don't get students' phone numbers; only the admin does.
-      const visibleMembers = request.teacher ? members.map((m) => ({ ...m, phone: null })) : members;
+      const visibleMembers = request.teacher ? withAttendance.map((m) => ({ ...m, phone: null })) : withAttendance;
       return { batch: toBatchListItem(row!), members: visibleMembers, sessions: sessions.map((s) => toStaffDto(s)) };
     },
   );

@@ -2,7 +2,9 @@ import { Navigate, type RouteObject } from 'react-router'
 import { AppLayout } from '@/components/AppLayout'
 import { HomeRoute } from '@/components/HomeRoute'
 import { AdminOnly, RequireStaff } from '@/components/RequireStaff'
+import { AttendancePage } from '@/pages/AttendancePage'
 import { BatchDetailPage } from '@/pages/BatchDetailPage'
+import { ClassAttendancePage } from '@/pages/ClassAttendancePage'
 import { BatchesPage } from '@/pages/BatchesPage'
 import { CategoriesPage } from '@/pages/CategoriesPage'
 import { CourseEditorPage } from '@/pages/CourseEditorPage'
@@ -30,6 +32,8 @@ export const appRoutes: RouteObject[] = [
           { index: true, element: <HomeRoute /> },
           { path: 'teaching', element: <TeachingPage /> },
           { path: 'live-classes', element: <LiveClassesPage /> },
+          { path: 'attendance', element: <AttendancePage /> },
+          { path: 'attendance/:id', element: <ClassAttendancePage /> },
           { path: 'batches', element: <BatchesPage /> },
           { path: 'batches/:id', element: <BatchDetailPage /> },
           { path: 'settings', element: <SettingsPage /> },

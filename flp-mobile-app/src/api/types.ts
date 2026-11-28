@@ -133,8 +133,24 @@ export interface ClassRecordingItem {
   durationSeconds: number | null;
 }
 
+export type AttendanceMode = 'online' | 'offline';
+
+// A batch student's attendance for one class.
+export interface ClassAttendance {
+  // online: joins from the app (marked present on joining). offline: in the classroom; the
+  // teacher marks them.
+  mode: AttendanceMode;
+  // The student picked the mode for this class (otherwise it's their usual one).
+  modeChosen: boolean;
+  status: 'present' | 'absent' | null;
+  // Until the class ends, and only while the teacher hasn't marked them.
+  canChangeMode: boolean;
+}
+
 export interface LiveClassDetail extends LiveClass {
   recordings?: ClassRecordingItem[];
+  // Batch classes only (absent from older APIs).
+  attendance?: ClassAttendance | null;
 }
 
 export interface JoinInfo {
@@ -157,6 +173,7 @@ export interface BatchSession {
   status: LiveStatus;
   canJoin: boolean;
   recordingCount: number;
+  attendance?: ClassAttendance;
 }
 
 export interface Batch {
@@ -171,6 +188,9 @@ export interface Batch {
   nextClass: BatchSession | null;
   unreadCount: number;
   lastMessage: { body: string; at: string; fromTeacher: boolean } | null;
+  // The student's usual way of attending, and their totals over classes that are over.
+  myMode?: AttendanceMode;
+  attendance?: { held: number; present: number; absent: number };
 }
 
 export interface BatchDetail extends Batch {

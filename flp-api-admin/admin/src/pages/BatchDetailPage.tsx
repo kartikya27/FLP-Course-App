@@ -1,15 +1,25 @@
-import { ArrowLeft, CalendarPlus, Plus, UserMinus } from 'lucide-react'
+import { ArrowLeft, CalendarPlus, ClipboardCheck, Plus, UserMinus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
 import { toast } from 'sonner'
-import { useAddBatchMember, useAddSessions, useRemoveBatchMember, useStaffBatch, useStaffMe, useStudents } from '@/api/hooks'
-import type { AdminLiveClass, BatchDetail } from '@/api/types'
+import {
+  useAddBatchMember,
+  useAddSessions,
+  useBatchRegister,
+  useRemoveBatchMember,
+  useSetMemberMode,
+  useStaffBatch,
+  useStaffMe,
+  useStudents,
+} from '@/api/hooks'
+import type { AdminLiveClass, AttendanceMode, BatchDetail } from '@/api/types'
 import { useAuth } from '@/auth/AuthProvider'
 import { ChatPanel } from '@/components/ChatPanel'
 import { ClassActions } from '@/components/ClassActions'
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { DeleteButton } from '@/components/DeleteButton'
 import { Field } from '@/components/Field'
+import { ModeToggle } from '@/components/ModeToggle'
 import { PageHeader } from '@/components/PageHeader'
 import { ErrorState, LoadingRows } from '@/components/States'
 import { StatusBadge } from '@/components/StatusBadge'
@@ -136,6 +146,7 @@ function SessionsForm({ batchId, onDone }: { batchId: string; onDone: () => void
 }
 
 function SessionRow({ c }: { c: AdminLiveClass }) {
+  const now = useNow()
   return (
     <TableRow>
       <TableCell>
@@ -154,7 +165,16 @@ function SessionRow({ c }: { c: AdminLiveClass }) {
       </TableCell>
       <TableCell className="text-sm">{c.recordingCount ? `${c.recordingCount} saved` : <span className="text-muted-foreground">—</span>}</TableCell>
       <TableCell>
-        <ClassActions liveClass={c} compact />
+        <div className="flex flex-wrap items-center gap-2">
+          {c.status !== 'cancelled' && now >= new Date(c.startsAt).getTime() - 15 * 60 * 1000 ? (
+            <Button asChild size="sm" variant="outline">
+              <Link to={`/attendance/${c.id}`}>
+                <ClipboardCheck className="size-3.5" /> Attendance
+              </Link>
+            </Button>
+          ) : null}
+          <ClassActions liveClass={c} compact />
+        </div>
       </TableCell>
     </TableRow>
   )
@@ -214,6 +234,7 @@ function ClassesTab({ detail }: { detail: BatchDetail }) {
 
 function AddStudent({ batchId, memberIds }: { batchId: string; memberIds: Set<string> }) {
   const [search, setSearch] = useState('')
+  const [mode, setMode] = useState<AttendanceMode>('online')
   const students = useStudents(search.trim())
   const add = useAddBatchMember(batchId)
   const found = (students.data?.items ?? []).filter((s) => !memberIds.has(s.id)).slice(0, 6)
@@ -224,6 +245,15 @@ function AddStudent({ batchId, memberIds }: { batchId: string; memberIds: Set<st
         Add a student
       </Label>
       <Input id="member-search" placeholder="Search by name or mobile number" value={search} onChange={(e) => setSearch(e.target.value)} />
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+        <span className="text-muted-foreground">Add as</span>
+        <ModeToggle label="How the new student attends" value={mode} onChange={setMode} />
+      </div>
+      <p className="text-muted-foreground mt-1 text-xs">
+        {mode === 'offline'
+          ? 'Offline students come to the classroom; the teacher marks their attendance.'
+          : 'Online students join from the app and are marked present when they join.'}
+      </p>
       {search.trim() ? (
         <ul className="mt-2 divide-y">
           {found.map((s) => (
@@ -236,8 +266,8 @@ function AddStudent({ batchId, memberIds }: { batchId: string; memberIds: Set<st
                 variant="outline"
                 disabled={add.isPending}
                 onClick={() =>
-                  add.mutate(s.id, {
-                    onSuccess: () => toast.success(`${s.fullName ?? 'Student'} added to the batch`),
+                  add.mutate({ userId: s.id, mode }, {
+                    onSuccess: () => toast.success(`${s.fullName ?? 'Student'} added to the batch (${mode})`),
                     onError: (err) => toast.error(errorMessage(err)),
                   })
                 }
@@ -255,6 +285,7 @@ function AddStudent({ batchId, memberIds }: { batchId: string; memberIds: Set<st
 
 function StudentsTab({ detail, isAdmin }: { detail: BatchDetail; isAdmin: boolean }) {
   const remove = useRemoveBatchMember(detail.batch.id)
+  const setMode = useSetMemberMode(detail.batch.id)
   const memberIds = new Set(detail.members.map((m) => m.id))
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -265,6 +296,8 @@ function StudentsTab({ detail, isAdmin }: { detail: BatchDetail; isAdmin: boolea
               <TableHead>Student</TableHead>
               {/* Students' numbers are for the admin only. */}
               {isAdmin ? <TableHead>Mobile</TableHead> : null}
+              <TableHead>Usually attends</TableHead>
+              <TableHead>Attendance</TableHead>
               <TableHead>Joined the batch</TableHead>
               {isAdmin ? <TableHead className="w-12" /> : null}
             </TableRow>
@@ -274,6 +307,35 @@ function StudentsTab({ detail, isAdmin }: { detail: BatchDetail; isAdmin: boolea
               <TableRow key={m.id}>
                 <TableCell className="font-medium">{m.fullName ?? 'No name yet'}</TableCell>
                 {isAdmin ? <TableCell className="text-sm">{formatPhone(m.phone)}</TableCell> : null}
+                <TableCell>
+                  <ModeToggle
+                    label={`How ${m.fullName ?? 'this student'} usually attends`}
+                    value={m.mode}
+                    disabled={setMode.isPending}
+                    onChange={(mode) =>
+                      setMode.mutate(
+                        { userId: m.id, mode },
+                        {
+                          onSuccess: () => toast.success(`${m.fullName ?? 'Student'} now attends ${mode}`),
+                          onError: (err) => toast.error(errorMessage(err)),
+                        },
+                      )
+                    }
+                  />
+                </TableCell>
+                <TableCell className="text-sm">
+                  {m.attendance.percent === null ? (
+                    <span className="text-muted-foreground">No classes yet</span>
+                  ) : (
+                    <>
+                      <span className="font-medium">{m.attendance.percent}%</span>
+                      <span className="text-muted-foreground">
+                        {' '}
+                        ({m.attendance.present} of {m.attendance.held})
+                      </span>
+                    </>
+                  )}
+                </TableCell>
                 <TableCell className="text-muted-foreground text-sm">{formatIstDate(m.addedAt)}</TableCell>
                 {isAdmin ? (
                   <TableCell>
@@ -294,7 +356,7 @@ function StudentsTab({ detail, isAdmin }: { detail: BatchDetail; isAdmin: boolea
             ))}
             {!detail.members.length ? (
               <TableRow>
-                <TableCell colSpan={4} className="text-muted-foreground py-8 text-center text-sm">
+                <TableCell colSpan={6} className="text-muted-foreground py-8 text-center text-sm">
                   No students in this batch yet.
                 </TableCell>
               </TableRow>
@@ -309,6 +371,75 @@ function StudentsTab({ detail, isAdmin }: { detail: BatchDetail; isAdmin: boolea
           <AddStudent batchId={detail.batch.id} memberIds={memberIds} />
         )
       ) : null}
+    </div>
+  )
+}
+
+const cellTone = {
+  present: 'bg-brand-green/15 text-[#2f7d5d]',
+  absent: 'bg-red-50 text-red-700',
+  none: 'text-muted-foreground',
+}
+
+// The batch register: one row per student, one column per class that has started.
+function RegisterTab({ batchId }: { batchId: string }) {
+  const register = useBatchRegister(batchId)
+  if (register.isPending) return <LoadingRows rows={4} />
+  if (register.isError) return <ErrorState error={register.error} onRetry={() => register.refetch()} />
+  const { classes, students } = register.data
+  if (!classes.length) {
+    return <p className="text-muted-foreground py-10 text-center text-sm">The register fills in once the batch’s first class starts.</p>
+  }
+  return (
+    <div className="space-y-2">
+      <p className="text-muted-foreground text-sm">
+        P present · A absent · – not marked. Offline marks show a small “off”. Click a class to take its attendance.
+      </p>
+      <div className="bg-card overflow-x-auto rounded-[10px] border">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b">
+              <th className="bg-card sticky left-0 px-3 py-2 text-left font-medium">Student</th>
+              <th className="px-3 py-2 text-left font-medium">Attended</th>
+              {classes.map((c) => (
+                <th key={c.id} className="px-1.5 py-2 text-center text-xs font-medium whitespace-nowrap">
+                  <Link to={`/attendance/${c.id}`} className="hover:underline" title={c.title}>
+                    {formatIstDate(c.startsAt).replace(/ \d{4}$/, '')}
+                  </Link>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {students.map((s) => (
+              <tr key={s.userId} className="border-b last:border-0">
+                <td className="bg-card sticky left-0 px-3 py-2 font-medium whitespace-nowrap">
+                  {s.fullName ?? 'No name yet'}
+                  {s.mode === 'offline' ? <span className="text-muted-foreground ml-1.5 text-xs font-normal">offline</span> : null}
+                </td>
+                <td className="px-3 py-2 whitespace-nowrap">
+                  {s.percent === null ? '—' : `${s.percent}% (${s.present}/${s.held})`}
+                </td>
+                {classes.map((c) => {
+                  const m = s.marks[c.id]
+                  const status = m?.status ?? null
+                  return (
+                    <td key={c.id} className="px-1 py-1 text-center">
+                      <span
+                        className={cn('inline-flex min-w-8 flex-col rounded px-1 py-0.5 text-xs font-semibold', cellTone[status ?? 'none'])}
+                        aria-label={`${s.fullName ?? 'Student'} on ${formatIstDate(c.startsAt)}: ${status ?? 'not marked'}${m?.mode === 'offline' ? ', offline' : ''}`}
+                      >
+                        {status === 'present' ? 'P' : status === 'absent' ? 'A' : '–'}
+                        {m?.mode === 'offline' ? <span className="text-[9px] font-normal">off</span> : null}
+                      </span>
+                    </td>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }
@@ -358,6 +489,7 @@ export function BatchDetailPage() {
           <TabsTrigger value="chat">Chat</TabsTrigger>
           <TabsTrigger value="classes">Classes</TabsTrigger>
           <TabsTrigger value="students">Students</TabsTrigger>
+          <TabsTrigger value="attendance">Attendance</TabsTrigger>
         </TabsList>
         <TabsContent value="chat">
           <ChatPanel batchId={batch.id} members={members} />
@@ -367,6 +499,9 @@ export function BatchDetailPage() {
         </TabsContent>
         <TabsContent value="students">
           <StudentsTab detail={detail.data} isAdmin={status === 'admin'} />
+        </TabsContent>
+        <TabsContent value="attendance">
+          <RegisterTab batchId={batch.id} />
         </TabsContent>
       </Tabs>
     </>

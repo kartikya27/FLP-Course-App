@@ -9,6 +9,8 @@ import { SUPPORT } from '../config/app';
 import { apiFetch, type ProfileDto } from '../lib/api';
 import { useSession } from '../state/session';
 import type {
+  AttendanceMode,
+  ClassAttendance,
   AppConfig,
   Batch,
   BatchDetail,
@@ -322,4 +324,21 @@ export function useSupport(): typeof SUPPORT {
     website: fromApi?.website || SUPPORT.website,
     hours: fromApi?.hours || SUPPORT.hours,
   };
+}
+
+// A batch student says how they'll attend one class: online (from the app) or offline (classroom).
+export function useSetAttendanceMode(classId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (mode: AttendanceMode) =>
+      apiFetch<ClassAttendance>(`/v1/live-classes/${classId}/attendance-mode`, {
+        method: 'PUT',
+        body: JSON.stringify({ mode }),
+      }),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: queryKeys.liveClass(classId) });
+      client.invalidateQueries({ queryKey: ['batch'] });
+      client.invalidateQueries({ queryKey: queryKeys.batches });
+    },
+  });
 }

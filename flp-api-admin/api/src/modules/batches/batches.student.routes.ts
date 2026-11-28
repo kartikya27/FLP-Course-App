@@ -5,6 +5,8 @@ import type { Db } from '../../db/client.js';
 import { batchMembers, batchMessages, batches, courses, liveClasses, teachers } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
 import { isBatchMember } from '../access/access.repo.js';
+import { classHeld, myAttendance, studentAttendance } from '../attendance/attendance.repo.js';
+import type { AttendanceMode } from '../../db/schema/index.js';
 import { classWindow, effectiveStatus } from '../live/live-time.js';
 import { publicTeacherSchema } from '../teachers/teachers.dto.js';
 import {
@@ -30,6 +32,13 @@ const sessionSchema = z.object({
   status: z.enum(['scheduled', 'live', 'ended', 'cancelled']),
   canJoin: z.boolean(),
   recordingCount: z.number().int(),
+  // How the student attends this class and whether they were marked.
+  attendance: z.object({
+    mode: z.enum(['online', 'offline']),
+    modeChosen: z.boolean(),
+    status: z.enum(['present', 'absent']).nullable(),
+    canChangeMode: z.boolean(),
+  }),
 });
 
 const batchSchema = z.object({
@@ -44,6 +53,9 @@ const batchSchema = z.object({
   nextClass: sessionSchema.nullable(),
   unreadCount: z.number().int(),
   lastMessage: z.object({ body: z.string(), at: z.date(), fromTeacher: z.boolean() }).nullable(),
+  // The student's usual way of attending this batch, and their totals over classes that are over.
+  myMode: z.enum(['online', 'offline']),
+  attendance: z.object({ held: z.number().int(), present: z.number().int(), absent: z.number().int() }),
 });
 
 export const batchesStudentRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db }) => {
@@ -67,7 +79,9 @@ export const batchesStudentRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (ap
       .orderBy(asc(liveClasses.startsAt));
   }
 
-  function toSession(s: Awaited<ReturnType<typeof sessions>>[number], now: number) {
+  type MyMarks = Awaited<ReturnType<typeof myAttendance>>;
+
+  function toSession(s: Awaited<ReturnType<typeof sessions>>[number], now: number, memberMode: AttendanceMode, marks: MyMarks) {
     const c = s.liveClass;
     const w = classWindow(c);
     const status = effectiveStatus(c, now);
@@ -79,6 +93,7 @@ export const batchesStudentRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (ap
       status,
       canJoin: (status === 'scheduled' || status === 'live') && now >= w.opens && now < w.end,
       recordingCount: s.recordingCount,
+      attendance: studentAttendance(c, marks.get(c.id), memberMode, now),
     };
   }
 
@@ -89,6 +104,7 @@ export const batchesStudentRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (ap
         course: { id: courses.id, slug: courses.slug, title: courses.title },
         teacher: { id: teachers.id, fullName: teachers.fullName, headline: teachers.headline, photoUrl: teachers.photoUrl },
         unreadCount: unreadCountSql(userId, studentUnread(userId)),
+        memberMode: batchMembers.mode,
       })
       .from(batchMembers)
       .innerJoin(batches, eq(batchMembers.batchId, batches.id))
@@ -98,10 +114,12 @@ export const batchesStudentRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (ap
       .orderBy(asc(batches.status), asc(batches.name));
     const now = Date.now();
     const all = await sessions(rows.map((r) => r.batch.id));
+    const marks = await myAttendance(db, userId, all.map((s) => s.liveClass.id));
     const result = [];
     for (const r of rows) {
       const [last] = await listMessages(db, visibleToStudent(r.batch.id, userId), {}).then((m) => m.slice(-1));
       const next = all.find((s) => s.liveClass.batchId === r.batch.id && now < classWindow(s.liveClass).end && s.liveClass.status !== 'ended');
+      const held = all.filter((s) => s.liveClass.batchId === r.batch.id && classHeld(s.liveClass, now));
       result.push({
         id: r.batch.id,
         name: r.batch.name,
@@ -111,14 +129,20 @@ export const batchesStudentRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (ap
         startsOn: r.batch.startsOn,
         endsOn: r.batch.endsOn,
         status: r.batch.status,
-        nextClass: next ? toSession(next, now) : null,
+        nextClass: next ? toSession(next, now, r.memberMode, marks) : null,
         unreadCount: r.unreadCount,
         lastMessage: last
           ? { body: last.message.body.slice(0, 140), at: last.message.createdAt, fromTeacher: last.message.senderId !== userId }
           : null,
+        myMode: r.memberMode,
+        attendance: {
+          held: held.length,
+          present: held.filter((h) => marks.get(h.liveClass.id)?.status === 'present').length,
+          absent: held.filter((h) => marks.get(h.liveClass.id)?.status === 'absent').length,
+        },
       });
     }
-    return { result, sessionRows: all };
+    return { result, sessionRows: all, marks, modes: new Map(rows.map((r) => [r.batch.id, r.memberMode])) };
   }
 
   app.get('/v1/batches', { ...student, schema: { response: { 200: z.array(batchSchema) } } }, async (request) => {
@@ -133,9 +157,12 @@ export const batchesStudentRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (ap
     },
     async (request) => {
       await memberBatch(request.profile.id, request.params.id);
-      const { result, sessionRows } = await myBatches(request.profile.id, request.params.id);
+      const { result, sessionRows, marks, modes } = await myBatches(request.profile.id, request.params.id);
       const now = Date.now();
-      return { ...result[0]!, sessions: sessionRows.map((s) => toSession(s, now)) };
+      return {
+        ...result[0]!,
+        sessions: sessionRows.map((s) => toSession(s, now, modes.get(s.liveClass.batchId!) ?? 'online', marks)),
+      };
     },
   );
 

@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useBatch, useBatchMessages, useMarkBatchRead, useSendBatchMessage } from '../../api/hooks';
-import type { BatchMessage, BatchSession } from '../../api/types';
+import type { BatchDetail, BatchMessage, BatchSession } from '../../api/types';
 import { ApiError } from '../../lib/api-error';
 import { KeyboardView } from '../../ui/KeyboardView';
 import { formatIstTime, formatWhen, timeAgo } from '../../lib/format';
@@ -180,6 +180,8 @@ function Chat({ batchId }: { batchId: string }) {
 
 function SessionCard({ s, onOpen }: { s: BatchSession; onOpen: () => void }) {
   const live = s.status === 'live';
+  const over = s.status === 'ended' || new Date(s.endsAt).getTime() <= Date.now();
+  const marked = s.attendance?.status;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={s.title} onPress={onOpen} style={styles.session}>
       <View style={styles.sessionWhen}>
@@ -192,7 +194,11 @@ function SessionCard({ s, onOpen }: { s: BatchSession; onOpen: () => void }) {
         </Text>
         <View style={styles.sessionTags}>
           {live ? <Badge label="LIVE NOW" tone="live" /> : null}
-          {s.status === 'ended' ? <Badge label="ENDED" /> : null}
+          {s.status === 'ended' && !marked ? <Badge label="ENDED" /> : null}
+          {marked === 'present' ? <Badge label="PRESENT" tone="success" /> : null}
+          {marked === 'absent' ? <Badge label="ABSENT" tone="danger" /> : null}
+          {over && s.attendance && !marked && s.status !== 'cancelled' ? <Badge label="NOT MARKED" /> : null}
+          {!over && s.attendance?.mode === 'offline' ? <Badge label="OFFLINE" tone="primary" /> : null}
           {s.recordingCount ? (
             <View style={styles.recorded}>
               <PlayCircle size={13} color={colors.brandGreen} />
@@ -206,12 +212,35 @@ function SessionCard({ s, onOpen }: { s: BatchSession; onOpen: () => void }) {
   );
 }
 
-function Classes({ sessions, onOpen }: { sessions: BatchSession[]; onOpen: (id: string) => void }) {
+function AttendanceSummary({ batch }: { batch: BatchDetail }) {
+  const a = batch.attendance;
+  if (!a) return null;
+  const percent = a.held ? Math.round((a.present / a.held) * 100) : null;
+  return (
+    <View style={styles.summary} accessible accessibilityLabel={percent === null ? 'No classes held yet' : `Attendance ${percent} percent`}>
+      <View style={styles.flex}>
+        <Text style={styles.summaryTitle}>Your attendance</Text>
+        <Text style={styles.summaryNote}>
+          {percent === null
+            ? 'Shows here after your first class.'
+            : `${a.present} of ${a.held} classes${a.absent ? `, ${a.absent} absent` : ''}`}
+          {batch.myMode === 'offline' ? ' · You usually attend offline' : ''}
+        </Text>
+      </View>
+      {percent !== null ? <Text style={styles.summaryPercent}>{percent}%</Text> : null}
+    </View>
+  );
+}
+
+function Classes({ batch, onOpen }: { batch: BatchDetail; onOpen: (id: string) => void }) {
+  const sessions = batch.sessions;
   const now = Date.now();
   const upcoming = sessions.filter(s => s.status !== 'ended' && new Date(s.endsAt).getTime() > now);
   const past = sessions.filter(s => !upcoming.includes(s)).reverse();
   return (
     <ScrollView contentContainerStyle={styles.classes}>
+      <AttendanceSummary batch={batch} />
+      {upcoming.length ? <Text style={styles.sessionHint}>Tap a class to choose online or offline.</Text> : null}
       {upcoming.length ? <Text style={styles.groupTitle}>Coming up</Text> : null}
       {upcoming.map(s => (
         <SessionCard key={s.id} s={s} onOpen={() => onOpen(s.id)} />
@@ -257,7 +286,7 @@ export function BatchScreen({ navigation, route }: AppScreenProps<'Batch'>) {
       ) : batch.isError ? (
         <ErrorView onRetry={() => batch.refetch()} />
       ) : (
-        <Classes sessions={batch.data.sessions} onOpen={classId => navigation.navigate('LiveClass', { id: classId })} />
+        <Classes batch={batch.data} onOpen={classId => navigation.navigate('LiveClass', { id: classId })} />
       )}
     </SafeAreaView>
   );
@@ -265,6 +294,22 @@ export function BatchScreen({ navigation, route }: AppScreenProps<'Batch'>) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: colors.background },
+  flex: { flex: 1 },
+  summary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    marginBottom: 8,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  summaryTitle: { fontSize: 15, fontWeight: '700', color: colors.text },
+  summaryNote: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
+  summaryPercent: { fontSize: 24, fontWeight: '800', color: colors.primary },
+  sessionHint: { fontSize: 12, color: colors.muted, marginBottom: 4 },
   tabs: {
     flexDirection: 'row',
     margin: 12,

@@ -2,6 +2,7 @@ import {
   Bell,
   BookOpen,
   CalendarClock,
+  ClipboardCheck,
   GraduationCap,
   LayoutDashboard,
   LogOut,
@@ -76,6 +77,7 @@ export function AppLayout() {
           items: [
             { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
             { to: '/live-classes', label: 'Live classes', icon: Radio },
+            { to: '/attendance', label: 'Attendance', icon: ClipboardCheck },
             { to: '/batches', label: 'Batches', icon: MessagesSquare, badge: unread },
             { to: '/doubts', label: 'Doubts', icon: MessageCircleQuestion },
             { to: '/notifications', label: 'Notifications', icon: Bell },
@@ -105,6 +107,7 @@ export function AppLayout() {
             { to: '/teaching', label: 'Today', icon: CalendarClock },
             { to: '/batches', label: 'My batches', icon: MessagesSquare, badge: unread },
             { to: '/live-classes', label: 'My classes', icon: Radio },
+            { to: '/attendance', label: 'Attendance', icon: ClipboardCheck },
             { to: '/doubts', label: 'Doubts', icon: MessageCircleQuestion },
           ],
         },

@@ -272,7 +272,7 @@ describe('TeachersPage', () => {
 
 describe('BatchDetailPage chat', () => {
   const batchId = '88888888-8888-4888-8888-888888888888'
-  const asha = { id: student.id, fullName: 'Asha Verma', phone: '+919876543210', addedAt: '2026-11-20T05:00:00.000Z' }
+  const asha = { id: student.id, fullName: 'Asha Verma', phone: '+919876543210', addedAt: '2026-11-20T05:00:00.000Z', mode: 'online', attendance: { held: 4, present: 3, percent: 75 } }
   const question = {
     id: '99999999-9999-4999-8999-999999999999',
     kind: 'to_teacher',
