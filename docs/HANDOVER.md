@@ -158,7 +158,7 @@ Hosting:
 - **Rotate the Supabase database password.** The GitHub repo is public, and an old commit has a test string almost identical to it. Supabase → Database → Settings → Reset password, then update `DATABASE_URL` on Hostinger and in `api/.env`. Don't reuse that password family for Zoom or Razorpay secrets.
 - The live addresses:
   - API: `https://solid-aliceblue-ant-47.hostingersite.com`
-  - Admin panel: `https://flp-course-app.vercel.app`
+  - Admin panel: `https://app.flpworldwide.com`
 - WhatsApp, SMS and email keys (deploy guide §6c):
   - Meta: Phone number ID, a permanent System User token, and an approved **authentication** template with a copy-code button.
   - Zoho CPaaS: SMS key, sender and DLT template; email key and a verified domain.

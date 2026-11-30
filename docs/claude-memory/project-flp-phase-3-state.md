@@ -1,6 +1,6 @@
 ---
 name: project-flp-phase-3-state
-description: "FLP course app state after Phase 3 and the watch-to-unlock work (2026-11-27): what's pending, test setup quirks"
+description: "FLP course app state (updated 2026-11-30): deploy status, WhatsApp OTP failure, pending owner items, test quirks"
 metadata:
   node_type: memory
   type: project
@@ -12,7 +12,10 @@ Phase 3 (teachers, batches, Zoom, recordings, batch chat, redesign) was built 20
 
 Pending on the owner's side:
 - Zoom: done 2026-11-28. S2S OAuth app "FLP Live Classes" in the FLP IT Team Zoom account (free Basic plan: 40-min meetings, no cloud recording), keys on Hostinger and in api/.env, host flpitteam@gmail.com. Still open: recordings webhook (needs Pro), local ZOOM_WEBHOOK_SECRET still an old value, Meeting SDK keys unset.
-- Hosted (Supabase) DB needs migrations up to 0006 applied before deploying the new API (0006 = login_codes, 2026-11-28).
+- Hosted (Supabase) DB has migrations 0000–0008 applied (0008 = AI quizzes, applied 2026-11-30).
+- 2026-11-30: Hostinger did NOT auto-deploy pushes e47cc13/62bdff7; the owner redeployed by hand. If a push doesn't show up live within ~2 min, ask the owner to redeploy in hPanel.
+- 2026-11-30: Hostinger has WhatsApp + Zoho email settings on (options: otpChannels [whatsapp], emailLogin true) but every WhatsApp send fails (no rows in login_codes). Reason unknown until the API deploys: admin panel Settings → Login messages → Send test shows Meta/Zoho's own error.
+- App 1.3 (build 4) APKs built 2026-11-30 in builds/ (FLP-1.3-live-api*.apk); no demo/test notes on login screens.
 - Bunny Stream library has token auth OFF and blocks requests without an allowed Referer. Local `.env` sets BUNNY_STREAM_REFERER=https://iframe.mediadelivery.net/ as a stopgap; better is token auth ON in Bunny.
 - Razorpay test keys are in local api/.env only; .env.hostinger has them commented.
 
