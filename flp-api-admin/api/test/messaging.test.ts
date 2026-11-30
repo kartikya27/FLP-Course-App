@@ -94,6 +94,19 @@ describe('Zoho CPaaS', () => {
     expect(calls).toEqual(['https://cpaas.zoho.in/v1.1/email', 'https://cpaas.zoho.com/v1.1/email', 'https://cpaas.zoho.com/v1.1/email']);
   });
 
+  it('says what each region answered when both turn the key away', async () => {
+    const fetch = (async (url: string) =>
+      url.includes('zoho.in')
+        ? new Response('', { status: 500 })
+        : new Response(JSON.stringify({ error: { code: 'TM_4001', message: 'Access Denied' } }), { status: 401 })) as unknown as typeof globalThis.fetch;
+    const mailer = createZohoMailer({ apiKey: 'Zoho-enczapikey PHtE6r0L==', fromAddress: 'no-reply@flp.test', fromName: 'FLP', fetch });
+
+    const err = (await mailer.send(loginCodeEmail({ to: 'a@flp.test', name: null, code: '1', minutes: 10 })).catch((e: unknown) => e)) as MessagingError;
+
+    expect(err.status).toBe(500);
+    expect(err.detail).toBe('cpaas.zoho.in → HTTP 500 (no message); cpaas.zoho.com → HTTP 401 TM_4001 Access Denied (key sent: 10 characters starting "PHtE")');
+  });
+
   it("doesn't try another region for a real Zoho error, or when the region is set", async () => {
     const real = fakeFetch({ status: 400, body: { data: { error_code: 'TM_3004', message: 'Invalid request' } } });
     const mailer = createZohoMailer({ apiKey: 'k', fromAddress: 'noreply@flp.test', fromName: 'FLP', fetch: real.fetch });

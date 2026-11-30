@@ -71,7 +71,7 @@ function zohoSender(opts: ZohoBase, provider: string) {
 
   return async (path: string, body: unknown) => {
     if (working) return post(working, path, body);
-    let firstError: unknown;
+    const failures: MessagingError[] = [];
     for (const base of regions) {
       try {
         const answer = await post(base, path, body);
@@ -79,10 +79,14 @@ function zohoSender(opts: ZohoBase, provider: string) {
         return answer;
       } catch (err) {
         if (!wrongRegion(err)) throw err;
-        firstError ??= err;
+        failures.push(err as MessagingError);
       }
     }
-    throw firstError;
+    // Every region turned the key away: say what each one answered, and what key was sent
+    // (its length and first characters only), so a wrongly pasted key is easy to spot.
+    const answers = failures.map((f, i) => `${new URL(regions[i]!).host} → HTTP ${f.status} ${f.detail.trim() || '(no message)'}`);
+    const key = `key sent: ${apiKey.length} characters starting "${apiKey.slice(0, 4)}"`;
+    throw new MessagingError(provider, failures[0]!.status, `${answers.join('; ')} (${key})`);
   };
 }
 
