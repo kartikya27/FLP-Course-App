@@ -23,6 +23,7 @@ import {
   createLocalAuthUserProvisioner,
   createLocalAuthUserRemover,
   createSupabaseAuthUserProvisioner,
+  authUserLookup,
   createSupabaseAuthUserRemover,
   type DeleteAuthUser,
   type ProvisionAuthUser,
@@ -42,6 +43,7 @@ function authUserProvisioner(env: Env, db: Db): ProvisionAuthUser | undefined {
     createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
       auth: { persistSession: false, autoRefreshToken: false },
     }),
+    authUserLookup(db),
   );
 }
 

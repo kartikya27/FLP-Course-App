@@ -89,10 +89,10 @@ describe('PhoneScreen', () => {
     expect(screen.getByLabelText('Mobile number').props.value).toBe('987654');
   });
 
-  it('tells a demo tester that no SMS is sent', async () => {
+  it('shows no demo or test-mode note', async () => {
     useSession.setState({ demoOtp: true });
     await renderPhone();
 
-    expect(screen.getByText(/Demo mode/)).toBeOnTheScreen();
+    expect(screen.queryByText(/demo|test mode/i)).toBeNull();
   });
 });

@@ -48,4 +48,33 @@ describe('SettingsPage', () => {
     await waitFor(() => expect(updateUser).toHaveBeenCalledWith({ password: 'Brand-new-pass1' }))
     expect(screen.getAllByRole('button', { name: 'Show password' })).toHaveLength(2)
   })
+
+  it('sends a test code and shows what each provider answered', async () => {
+    routeApi(apiFetch, {
+      '/v1/admin/messaging': { otpChannels: [{ provider: 'meta-whatsapp', channel: 'whatsapp' }], email: 'zoho-email' },
+      'POST /v1/admin/messaging/test': {
+        results: [
+          { provider: 'meta-whatsapp', channel: 'whatsapp', ok: false, error: 'HTTP 404: #132001 Template name does not exist in the translation' },
+          { provider: 'zoho-email', channel: 'email', ok: true, error: null },
+        ],
+      },
+    })
+    renderPage(<SettingsPage />)
+
+    expect(await screen.findByText(/Login codes: WhatsApp \(Meta\)\. Email: Email \(Zoho\)\./)).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Your mobile number'), '9876543210')
+    await userEvent.type(screen.getByLabelText('Your email'), 'owner@flp.test')
+    await userEvent.click(screen.getByRole('button', { name: 'Send test' }))
+
+    expect(await screen.findByText(/#132001 Template name does not exist/)).toBeInTheDocument()
+    expect(screen.getByText(/sent\. Check that it arrived\./)).toBeInTheDocument()
+    expect(bodyOf(apiFetch, 'POST', '/v1/admin/messaging/test')).toEqual({ phone: '9876543210', email: 'owner@flp.test' })
+  })
+
+  it('shows the test only to admins', async () => {
+    routeApi(apiFetch, {})
+    renderPage(<SettingsPage />, { role: 'teacher' })
+
+    expect(screen.queryByText('Login messages')).toBeNull()
+  })
 })

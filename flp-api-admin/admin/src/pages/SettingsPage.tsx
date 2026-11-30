@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query'
+import { CheckCircle2, XCircle } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { useAuth } from '@/auth/AuthProvider'
@@ -93,7 +95,7 @@ function PasswordCard() {
         <CardTitle className="text-base">Password</CardTitle>
         <CardDescription>
           {demoLogin
-            ? 'You logged in with the demo login, whose password is set on the server. Log in with your own email and password to change it here.'
+            ? 'You logged in with an email code or the shared staff login, so there is no password to change here.'
             : 'Change the password you log in with.'}
         </CardDescription>
       </CardHeader>
@@ -117,13 +119,111 @@ function PasswordCard() {
   )
 }
 
+interface MessagingSetup {
+  otpChannels: { provider: string; channel: 'whatsapp' | 'sms' }[]
+  email: string | null
+}
+
+interface MessagingResult {
+  provider: string
+  channel: 'whatsapp' | 'sms' | 'email'
+  ok: boolean
+  error: string | null
+}
+
+const providerNames: Record<string, string> = {
+  'meta-whatsapp': 'WhatsApp (Meta)',
+  'zoho-whatsapp': 'WhatsApp (Zoho)',
+  'zoho-sms': 'SMS (Zoho)',
+  'zoho-email': 'Email (Zoho)',
+}
+const providerName = (provider: string) => providerNames[provider] ?? provider
+
+// Sends a test code through each WhatsApp/SMS provider and a test email, and shows each
+// provider's own answer, so a wrong key, phone number ID or template name is easy to spot.
+function MessagingCard() {
+  const setup = useQuery({ queryKey: ['messaging-setup'], queryFn: () => apiFetch<MessagingSetup>('/v1/admin/messaging') })
+  const [phone, setPhone] = useState('')
+  const [email, setEmail] = useState('')
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [results, setResults] = useState<MessagingResult[] | null>(null)
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!phone.trim() && !email.trim()) return setError('Enter your mobile number, your email, or both')
+    setError(null)
+    setResults(null)
+    setSending(true)
+    try {
+      const body = { ...(phone.trim() ? { phone: phone.trim() } : {}), ...(email.trim() ? { email: email.trim() } : {}) }
+      const res = await apiFetch<{ results: MessagingResult[] }>('/v1/admin/messaging/test', { method: 'POST', body: JSON.stringify(body) })
+      setResults(res.results)
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const on = setup.data
+  const summary = !on
+    ? setup.isError
+      ? 'Could not read the server settings.'
+      : 'Reading the server settings…'
+    : [
+        on.otpChannels.length ? `Login codes: ${on.otpChannels.map((c) => providerName(c.provider)).join(', then ')}.` : 'Login codes: no WhatsApp or SMS settings yet.',
+        on.email ? `Email: ${providerName(on.email)}.` : 'Email: not set up yet.',
+      ].join(' ')
+
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader>
+        <CardTitle className="text-base">Login messages</CardTitle>
+        <CardDescription>{summary} Send yourself a test to check the WhatsApp, SMS and email settings.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={submit} className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field id="test-phone" label="Your mobile number" hint="Gets a test code on each WhatsApp/SMS provider.">
+              <Input id="test-phone" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" maxLength={16} placeholder="98765 43210" />
+            </Field>
+            <Field id="test-email" label="Your email" hint="Gets a test email.">
+              <Input id="test-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={200} placeholder="you@example.com" />
+            </Field>
+          </div>
+          {error ? <p className="text-destructive text-sm">{error}</p> : null}
+          <Button type="submit" disabled={sending}>
+            {sending ? 'Sending…' : 'Send test'}
+          </Button>
+        </form>
+        {results ? (
+          <ul className="mt-4 space-y-2" aria-label="Test results">
+            {results.map((r) => (
+              <li key={r.provider} className="flex items-start gap-2 text-sm">
+                {r.ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" /> : <XCircle className="text-destructive mt-0.5 size-4 shrink-0" />}
+                <span>
+                  <span className="font-medium">{providerName(r.provider)}:</span>{' '}
+                  {r.ok ? 'sent. Check that it arrived.' : <span className="break-all">not sent. {r.error}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </CardContent>
+    </Card>
+  )
+}
+
 export function SettingsPage() {
+  const { status } = useAuth()
   return (
     <>
       <PageHeader title="Settings" description="Your profile and login." />
       <div className="grid max-w-4xl gap-6 lg:grid-cols-2">
         <ProfileCard />
         <PasswordCard />
+        {status === 'admin' ? <MessagingCard /> : null}
       </div>
     </>
   )

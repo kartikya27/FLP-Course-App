@@ -132,7 +132,7 @@ describe('OtpScreen', () => {
         profile: { id: 'u1', role: 'student', fullName: null, phone: PHONE, email: null, status: 'active' },
       });
       await renderOtp();
-      expect(screen.getByText('Demo mode: no SMS is sent.')).toBeOnTheScreen();
+      expect(screen.queryByText(/demo/i)).toBeNull();
 
       await fireEvent.changeText(screen.getByLabelText('OTP code'), '123456');
       await fireEvent.press(screen.getByRole('button', { name: 'Verify' }));

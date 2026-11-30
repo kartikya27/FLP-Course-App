@@ -73,11 +73,11 @@ describe('login codes sent by the API', () => {
       expect(navigation.navigate).not.toHaveBeenCalled();
     });
 
-    it('tells testers the demo code still works next to real codes', async () => {
+    it('says nothing about a demo or test code', async () => {
       useSession.setState({ demoOtp: true });
       await render(<PhoneScreen {...screenProps(undefined)} />);
 
-      expect(screen.getByText('Test mode: the demo code also works.')).toBeOnTheScreen();
+      expect(screen.queryByText(/demo|test mode/i)).toBeNull();
     });
   });
 
@@ -143,11 +143,12 @@ describe('login codes sent by the API', () => {
       expect(screen.queryByRole('button', { name: 'Get the code by SMS instead' })).toBeNull();
     });
 
-    it('marks demo mode when the API sent nothing', async () => {
+    it('shows no demo note when the API sent nothing', async () => {
       useSession.setState({ demoOtp: true, otpChannels: [] });
       await renderOtp('demo');
 
-      expect(screen.getByText('Demo mode: no SMS is sent.')).toBeOnTheScreen();
+      expect(screen.queryByText(/demo/i)).toBeNull();
+      expect(screen.getByText('Enter the code')).toBeOnTheScreen();
     });
   });
 

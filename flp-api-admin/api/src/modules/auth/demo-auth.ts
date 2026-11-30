@@ -108,17 +108,34 @@ export function createLocalAuthUserProvisioner(db: Db): ProvisionAuthUser {
 
 // A real Supabase project: creates a confirmed user with the service role. Phone users log in with
 // OTP; email users get a random password until they reset it.
-export function createSupabaseAuthUserProvisioner(supabase: SupabaseClient): ProvisionAuthUser {
+// findExisting: the login that already holds this phone or email (one left from an earlier
+// sign-up whose profile is gone), reused so the person can still get in.
+export function createSupabaseAuthUserProvisioner(
+  supabase: SupabaseClient,
+  findExisting?: (identity: { phone?: string; email?: string }) => Promise<string | null>,
+): ProvisionAuthUser {
   return async ({ phone, email }) => {
     const { data, error } = await supabase.auth.admin.createUser(
       phone
         ? { phone: phone.replace(/^\+/, ''), phone_confirm: true }
         : { email, email_confirm: true, password: randomUUID() },
     );
-    if (error || !data.user) {
-      throw new AppError(502, 'UPSTREAM_ERROR', 'Could not create the account. Please try again.');
-    }
-    return data.user.id;
+    if (data?.user && !error) return data.user.id;
+    const existing = await findExisting?.({ phone, email });
+    if (existing) return existing;
+    throw new AppError(502, 'UPSTREAM_ERROR', 'Could not create the account. Please try again.');
+  };
+}
+
+// The Supabase login (auth.users) that has this phone or email, if any.
+export function authUserLookup(db: Db) {
+  return async ({ phone, email }: { phone?: string; email?: string }): Promise<string | null> => {
+    const rows = phone
+      ? await db.execute<{ id: string }>(sql`select id from auth.users where phone = ${phone.replace(/^\+/, '')} limit 1`)
+      : email
+        ? await db.execute<{ id: string }>(sql`select id from auth.users where lower(email) = ${email.toLowerCase()} limit 1`)
+        : [];
+    return rows[0]?.id ?? null;
   };
 }
 

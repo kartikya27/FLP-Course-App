@@ -9,7 +9,7 @@ import { useSession } from '../../state/session';
 import { Button } from '../../ui/Button';
 import { OtpInput } from '../../ui/OtpInput';
 import { colors } from '../../ui/theme';
-import { AuthLayout, AuthNote } from './AuthLayout';
+import { AuthLayout } from './AuthLayout';
 
 const RESEND_SECONDS = 30;
 const CODE_LENGTH = 6;
@@ -136,7 +136,6 @@ export function OtpScreen({ route, navigation }: Props) {
         </View>
       }
     >
-      {channel === 'demo' || (demoOtp && !apiOtp) ? <AuthNote>Demo mode: no SMS is sent.</AuthNote> : null}
       <OtpInput
         value={code}
         onChange={next => {

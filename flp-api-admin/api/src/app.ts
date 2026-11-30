@@ -23,6 +23,7 @@ import { appConfigRoutes, type AppConfig } from './modules/app-config/app-config
 import type { Mailer } from './modules/messaging/messaging.js';
 import type { QuizAi } from './modules/quiz/quiz-ai.js';
 import { quizRoutes } from './modules/quiz/quiz.routes.js';
+import { messagingTestRoutes } from './modules/messaging/messaging-test.routes.js';
 import type { DeleteAuthUser, ProvisionAuthUser } from './modules/auth/demo-auth.js';
 import { adminDeleteRoutes } from './modules/admin/delete.admin.routes.js';
 import { attendanceRoutes } from './modules/attendance/attendance.routes.js';
@@ -173,6 +174,7 @@ export async function buildApp(opts: BuildAppOptions) {
   await app.register(batchesStudentRoutes, { db: opts.db });
   await app.register(attendanceRoutes, { db: opts.db });
   await app.register(quizRoutes, { db: opts.db, ai: opts.quizAi });
+  await app.register(messagingTestRoutes, { otpChannels: opts.login?.otpChannels ?? [], mailer: opts.login?.mailer ?? opts.mailer ?? null });
 
   return app;
 }

@@ -101,13 +101,6 @@ export function PhoneScreen({ navigation }: Props) {
         onSubmitEditing={sendOtp}
         error={error}
       />
-      {demoOtp ? (
-        <AuthNote>
-          {apiOtp && otpChannels.length > 0
-            ? 'Test mode: the demo code also works.'
-            : 'Demo mode: any 10-digit mobile number works and no SMS is sent.'}
-        </AuthNote>
-      ) : null}
       <Button title="Send OTP" onPress={sendOtp} loading={sending} />
       <Text style={styles.terms}>By continuing, you agree to FLP Worldwide's terms of use and privacy policy.</Text>
     </AuthLayout>

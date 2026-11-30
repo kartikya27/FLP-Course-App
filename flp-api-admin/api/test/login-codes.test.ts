@@ -451,3 +451,86 @@ describe('staff login codes by email', () => {
     expect(mailer.sent.map((m) => [m.to.address, m.subject])).toEqual([['ravi@flp.test', 'You can now teach on FLP']]);
   });
 });
+
+describe('admin test of the login messages', () => {
+  let ctx: TestContext;
+  let whatsapp: FakeChannel;
+  let sms: FakeChannel;
+  let mailer: ReturnType<typeof fakeMailer>;
+
+  beforeEach(async () => {
+    whatsapp = fakeChannel('whatsapp', 'meta-whatsapp');
+    sms = fakeChannel('sms', 'zoho-sms');
+    mailer = fakeMailer();
+    ctx = await createTestContext({ codeLogin: { otpChannels: [whatsapp, sms], mailer } });
+    await resetDb(ctx.db);
+  });
+
+  afterEach(async () => {
+    await ctx.close();
+  });
+
+  const test = (headers: Record<string, string>, payload: object) =>
+    ctx.app.inject({ method: 'POST', url: '/v1/admin/messaging/test', headers, payload });
+
+  it('tries every provider on its own and returns its own error', async () => {
+    const admin = await createAdmin(ctx);
+    whatsapp.fail = true;
+
+    const res = await test(admin.headers, { phone: '98765 43210', email: 'owner@flp.test' });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json().results).toEqual([
+      { provider: 'meta-whatsapp', channel: 'whatsapp', ok: false, error: 'meta-whatsapp is down' },
+      { provider: 'zoho-sms', channel: 'sms', ok: true, error: null },
+      { provider: 'fake-email', channel: 'email', ok: true, error: null },
+    ]);
+    expect(sms.sent[0]!.phone).toBe('+919876543210');
+    expect(mailer.sent[0]!.to.address).toBe('owner@flp.test');
+    // A test code logs nobody in.
+    expect(await ctx.db.select().from(loginCodes)).toHaveLength(0);
+  });
+
+  it('lists the providers that are on', async () => {
+    const admin = await createAdmin(ctx);
+    const res = await ctx.app.inject({ method: 'GET', url: '/v1/admin/messaging', headers: admin.headers });
+
+    expect(res.json()).toEqual({
+      otpChannels: [
+        { provider: 'meta-whatsapp', channel: 'whatsapp' },
+        { provider: 'zoho-sms', channel: 'sms' },
+      ],
+      email: 'fake-email',
+    });
+  });
+
+  it('is for admins only', async () => {
+    const student = await createStudent(ctx);
+    expect((await test(student.headers, { phone: '9876543210' })).statusCode).toBe(403);
+  });
+});
+
+describe('a new number on login', () => {
+  let ctx: TestContext;
+  let whatsapp: FakeChannel;
+
+  beforeEach(async () => {
+    whatsapp = fakeChannel('whatsapp');
+    ctx = await createTestContext({ codeLogin: { otpChannels: [whatsapp] }, demoOtpCode: '123456' });
+    await resetDb(ctx.db);
+  });
+
+  afterEach(async () => {
+    await ctx.close();
+  });
+
+  it('creates a new student account on the first login', async () => {
+    await ctx.app.inject({ method: 'POST', url: '/v1/auth/otp/send', payload: { phone: '9123456780' } });
+    const res = await ctx.app.inject({ method: 'POST', url: '/v1/auth/otp/verify', payload: { phone: '9123456780', code: whatsapp.sent[0]!.code } });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json().profile).toMatchObject({ phone: '+919123456780', role: 'student', fullName: null, status: 'active' });
+    const rows = await ctx.db.select().from(profiles).where(eq(profiles.phone, '+919123456780'));
+    expect(rows).toHaveLength(1);
+  });
+});
