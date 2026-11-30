@@ -80,7 +80,8 @@ export const messagingTestRoutes: FastifyPluginAsyncZod<{ otpChannels: OtpChanne
             await channel.send(phone, newLoginCode());
             results.push({ provider: channel.provider, channel: channel.name, ok: true, error: null });
           } catch (err) {
-            results.push({ provider: channel.provider, channel: channel.name, ok: false, error: reason(err) });
+            const hint = await channel.diagnose?.(err).catch(() => null);
+            results.push({ provider: channel.provider, channel: channel.name, ok: false, error: hint ? `${reason(err)}. ${hint}` : reason(err) });
           }
         }
       }

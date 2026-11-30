@@ -140,6 +140,29 @@ describe('Zoho CPaaS', () => {
 });
 
 describe('Meta WhatsApp Cloud API', () => {
+  it("lists the account's templates when Meta can't find ours", async () => {
+    const urls: string[] = [];
+    const fetch = (async (url: string) => {
+      urls.push(url);
+      if (url.includes('/messages')) {
+        return new Response(JSON.stringify({ error: { code: 132001, message: '(#132001) Template name does not exist in the translation' } }), { status: 404 });
+      }
+      if (url.includes('debug_token')) {
+        return new Response(JSON.stringify({ data: { granular_scopes: [{ scope: 'whatsapp_business_management', target_ids: ['waba-1'] }] } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ data: [{ name: 'flp_otp', language: 'en_US', status: 'APPROVED', category: 'AUTHENTICATION' }] }), { status: 200 });
+    }) as unknown as typeof globalThis.fetch;
+    const whatsapp = createMetaWhatsappOtp({ accessToken: 'meta-token', phoneNumberId: '123', template: 'flp_login_code', fetch });
+
+    const err = await whatsapp.send('+919876543210', '111111').catch((e: unknown) => e);
+    const hint = await whatsapp.diagnose!(err);
+
+    expect(hint).toBe(
+      'Templates on your WhatsApp account: flp_otp (en_US, authentication, approved). Put the right name in WHATSAPP_OTP_TEMPLATE and its language in WHATSAPP_OTP_LANGUAGE.',
+    );
+    expect(urls[2]).toBe('https://graph.facebook.com/v23.0/waba-1/message_templates?fields=name,language,status,category&limit=100');
+  });
+
   it('sends the token once when it was pasted with "Bearer"', async () => {
     const { fetch, calls } = fakeFetch({ status: 200, body: { messages: [{ id: 'wamid.1' }] } });
     const whatsapp = createMetaWhatsappOtp({ accessToken: 'Bearer meta-token ', phoneNumberId: ' 1234567890 ', template: 'flp_login', fetch });

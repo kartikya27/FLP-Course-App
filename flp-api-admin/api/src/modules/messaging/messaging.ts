@@ -8,6 +8,9 @@ export interface OtpChannel {
   // Shown in the server log, e.g. "zoho-sms" or "meta-whatsapp".
   provider: string;
   send(phone: string, code: string): Promise<void>;
+  // For the admin's test: after a failed send, what the provider account holds that may explain
+  // it (e.g. the WhatsApp templates that exist). Null when there is nothing to add.
+  diagnose?(err: unknown): Promise<string | null>;
 }
 
 export interface MailMessage {

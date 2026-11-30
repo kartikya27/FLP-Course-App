@@ -1,4 +1,4 @@
-import { postJson, type FetchLike, type OtpChannel } from './messaging.js';
+import { MessagingError, postJson, type FetchLike, type OtpChannel } from './messaging.js';
 
 // Meta's WhatsApp Cloud API, called directly (no BSP in between).
 // Needs, from Meta Business → WhatsApp Manager / the app in developers.facebook.com:
@@ -30,9 +30,38 @@ export function createMetaWhatsappOtp(opts: {
   const url = `https://graph.facebook.com/${opts.graphVersion ?? WHATSAPP_GRAPH_DEFAULT_VERSION}/${encodeURIComponent(opts.phoneNumberId.trim())}/messages`;
   // A token pasted as "Bearer <token>" would be sent with the word twice.
   const token = opts.accessToken.trim().replace(/^Bearer\s+/i, '').trim();
+  const graph = `https://graph.facebook.com/${opts.graphVersion ?? WHATSAPP_GRAPH_DEFAULT_VERSION}`;
+  const getJson = async (url: string) => {
+    const res = await (opts.fetch ?? fetch)(url, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) });
+    return (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  };
+
   return {
     name: 'whatsapp',
     provider: 'meta-whatsapp',
+    // When Meta can't find the template (#132001), list the templates the WhatsApp Business
+    // Account does have, so the right name and language can be put in the settings.
+    async diagnose(err) {
+      if (!(err instanceof MessagingError) || !err.detail.includes('132001')) return null;
+      try {
+        const debug = await getJson(`${graph}/debug_token?input_token=${encodeURIComponent(token)}`);
+        const scopes = ((debug?.data as { granular_scopes?: { scope: string; target_ids?: string[] }[] } | undefined)?.granular_scopes ?? []);
+        const accounts = [...new Set(scopes.filter((s) => s.scope.startsWith('whatsapp_business')).flatMap((s) => s.target_ids ?? []))];
+        if (accounts.length === 0) return 'Could not find the WhatsApp Business Account this token belongs to.';
+        const found: string[] = [];
+        for (const account of accounts) {
+          const list = await getJson(`${graph}/${encodeURIComponent(account)}/message_templates?fields=name,language,status,category&limit=100`);
+          for (const t of (list?.data as { name: string; language: string; status: string; category: string }[] | undefined) ?? []) {
+            found.push(`${t.name} (${t.language}, ${t.category.toLowerCase()}, ${t.status.toLowerCase()})`);
+          }
+        }
+        return found.length
+          ? `Templates on your WhatsApp account: ${found.join('; ')}. Put the right name in WHATSAPP_OTP_TEMPLATE and its language in WHATSAPP_OTP_LANGUAGE.`
+          : 'Your WhatsApp account has no message templates yet. Create an Authentication template with a "Copy code" button in WhatsApp Manager.';
+      } catch {
+        return null;
+      }
+    },
     async send(phone, code) {
       const components: unknown[] = [{ type: 'body', parameters: [{ type: 'text', text: code }] }];
       if (opts.copyCodeButton ?? true) {
