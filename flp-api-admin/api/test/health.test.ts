@@ -16,7 +16,7 @@ describe('GET /health', () => {
     const res = await ctx.app.inject({ method: 'GET', url: '/health' });
 
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ status: 'ok' });
+    expect(res.json()).toEqual({ status: 'ok', release: expect.any(String) });
   });
 
   it('answers unknown routes with the standard error shape', async () => {
