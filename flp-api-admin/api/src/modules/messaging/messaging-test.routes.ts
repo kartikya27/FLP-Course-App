@@ -16,7 +16,10 @@ const resultSchema = z.object({
 
 // The provider's reason, without the "<provider> failed (status):" prefix the log uses.
 function reason(err: unknown): string {
-  if (err instanceof MessagingError) return `${err.status ? `HTTP ${err.status}: ` : ''}${err.detail}`;
+  if (err instanceof MessagingError) {
+    const detail = err.detail.trim() || 'no message from the provider';
+    return `${err.status ? `HTTP ${err.status}: ` : ''}${detail}`;
+  }
   return err instanceof Error ? err.message : String(err);
 }
 

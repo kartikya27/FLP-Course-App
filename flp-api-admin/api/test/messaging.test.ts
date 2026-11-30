@@ -28,7 +28,7 @@ describe('Zoho CPaaS', () => {
 
     await sms.send('+919876543210', '482913');
 
-    expect(calls[0]!.url).toBe('https://cpaas.zoho.com/v1.1/sms');
+    expect(calls[0]!.url).toBe('https://cpaas.zoho.in/v1.1/sms');
     expect(calls[0]!.headers.authorization).toBe('Zoho-enczapikey sms-key');
     expect(calls[0]!.body).toEqual({
       sender_key: 'sender-1',
@@ -67,7 +67,7 @@ describe('Zoho CPaaS', () => {
 
     await mailer.send(loginCodeEmail({ to: 'meera@flp.test', name: 'Meera', code: '123456', minutes: 10 }));
 
-    expect(calls[0]!.url).toBe('https://cpaas.zoho.com/v1.1/email');
+    expect(calls[0]!.url).toBe('https://cpaas.zoho.in/v1.1/email');
     expect(calls[0]!.headers.authorization).toBe('Zoho-enczapikey mail-key');
     expect(calls[0]!.body).toMatchObject({
       from: { address: 'noreply@flp.test', name: 'FLP Worldwide' },
@@ -76,6 +76,34 @@ describe('Zoho CPaaS', () => {
     });
     expect(calls[0]!.body.htmlbody).toContain('123456');
     expect(calls[0]!.body.textbody).toContain('123456');
+  });
+
+  it('uses the global region when India turns the key away, and keeps using it', async () => {
+    const calls: string[] = [];
+    const fetch = (async (url: string) => {
+      calls.push(url);
+      // A key from the other region: a server error with no message.
+      if (url.includes('zoho.in')) return new Response('', { status: 500 });
+      return new Response(JSON.stringify({ data: [{ code: 'EM_104', message: 'OK' }] }), { status: 200 });
+    }) as unknown as typeof globalThis.fetch;
+    const mailer = createZohoMailer({ apiKey: 'com-key', fromAddress: 'noreply@flp.test', fromName: 'FLP', fetch });
+
+    await mailer.send(loginCodeEmail({ to: 'a@flp.test', name: null, code: '123456', minutes: 10 }));
+    await mailer.send(loginCodeEmail({ to: 'b@flp.test', name: null, code: '654321', minutes: 10 }));
+
+    expect(calls).toEqual(['https://cpaas.zoho.in/v1.1/email', 'https://cpaas.zoho.com/v1.1/email', 'https://cpaas.zoho.com/v1.1/email']);
+  });
+
+  it("doesn't try another region for a real Zoho error, or when the region is set", async () => {
+    const real = fakeFetch({ status: 400, body: { data: { error_code: 'TM_3004', message: 'Invalid request' } } });
+    const mailer = createZohoMailer({ apiKey: 'k', fromAddress: 'noreply@flp.test', fromName: 'FLP', fetch: real.fetch });
+    await expect(mailer.send(loginCodeEmail({ to: 'a@flp.test', name: null, code: '1', minutes: 10 }))).rejects.toThrow(/TM_3004/);
+    expect(real.calls).toHaveLength(1);
+
+    const pinned = fakeFetch({ status: 500, body: '' });
+    const sms = createZohoSmsOtp({ apiKey: 'k', senderKey: 's', template: 't', baseUrl: 'https://cpaas.zoho.com/v1.1', fetch: pinned.fetch });
+    await expect(sms.send('+919876543210', '1')).rejects.toBeInstanceOf(MessagingError);
+    expect(pinned.calls.map((c) => c.url)).toEqual(['https://cpaas.zoho.com/v1.1/sms']);
   });
 
   it("reports Zoho's error message", async () => {

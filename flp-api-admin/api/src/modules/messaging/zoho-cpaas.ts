@@ -1,4 +1,4 @@
-import { postJson, type FetchLike, type Mailer, type OtpChannel } from './messaging.js';
+import { MessagingError, postJson, type FetchLike, type Mailer, type OtpChannel } from './messaging.js';
 
 // Zoho CPaaS (https://www.zoho.com/cpaas/help/api/api-home.html): transactional email, SMS and
 // WhatsApp from one Zoho account. Each channel of an Agent has its own API key
@@ -6,7 +6,11 @@ import { postJson, type FetchLike, type Mailer, type OtpChannel } from './messag
 // SMS works for accounts in Zoho's India data centre and sends to Indian numbers only, through a
 // DLT-approved template.
 
-export const ZOHO_CPAAS_DEFAULT_URL = 'https://cpaas.zoho.com/v1.1';
+// A Zoho account lives in one region (data centre), and its keys only work there. FLP is in India
+// (and SMS needs an India account), so India is tried first. Without ZOHO_CPAAS_BASE_URL, a key the
+// India region turns away is tried once on the global region, which is then used from then on.
+export const ZOHO_CPAAS_REGION_URLS = ['https://cpaas.zoho.in/v1.1', 'https://cpaas.zoho.com/v1.1'] as const;
+export const ZOHO_CPAAS_DEFAULT_URL = ZOHO_CPAAS_REGION_URLS[0];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -34,19 +38,48 @@ function zohoErrorDetail(json: unknown): string | undefined {
 
 interface ZohoBase {
   apiKey: string;
+  // Set: always this region. Blank: India, then global (see ZOHO_CPAAS_REGION_URLS).
   baseUrl?: string;
   fetch?: FetchLike;
 }
 
-function send(opts: ZohoBase, provider: string, path: string, body: unknown) {
-  return postJson({
-    provider,
-    url: `${(opts.baseUrl ?? ZOHO_CPAAS_DEFAULT_URL).replace(/\/+$/, '')}${path}`,
-    headers: { authorization: `Zoho-enczapikey ${opts.apiKey}` },
-    body,
-    fetch: opts.fetch,
-    errorDetail: zohoErrorDetail,
-  });
+// The key belongs to another region: an "invalid API token" answer, or a server error without a
+// Zoho error code (what Zoho gives a key from another region). Nothing was sent in either case.
+function wrongRegion(err: unknown): boolean {
+  if (!(err instanceof MessagingError)) return false;
+  if (err.status === 401) return true;
+  return err.status >= 500 && !/\b[A-Z]+_\d+\b/.test(err.detail);
+}
+
+// One sender per key: remembers the region that took the key.
+function zohoSender(opts: ZohoBase, provider: string) {
+  const regions = opts.baseUrl ? [opts.baseUrl] : [...ZOHO_CPAAS_REGION_URLS];
+  let working: string | null = opts.baseUrl ?? null;
+  const post = (base: string, path: string, body: unknown) =>
+    postJson({
+      provider,
+      url: `${base.replace(/\/+$/, '')}${path}`,
+      headers: { authorization: `Zoho-enczapikey ${opts.apiKey}` },
+      body,
+      fetch: opts.fetch,
+      errorDetail: zohoErrorDetail,
+    });
+
+  return async (path: string, body: unknown) => {
+    if (working) return post(working, path, body);
+    let firstError: unknown;
+    for (const base of regions) {
+      try {
+        const answer = await post(base, path, body);
+        working = base;
+        return answer;
+      } catch (err) {
+        if (!wrongRegion(err)) throw err;
+        firstError ??= err;
+      }
+    }
+    throw firstError;
+  };
 }
 
 // SMS login codes: POST /sms with the approved OTP template; `variable` is the template's
@@ -54,11 +87,12 @@ function send(opts: ZohoBase, provider: string, path: string, body: unknown) {
 export function createZohoSmsOtp(
   opts: ZohoBase & { senderKey: string; template: string; variable?: string },
 ): OtpChannel {
+  const send = zohoSender(opts, 'zoho-sms');
   return {
     name: 'sms',
     provider: 'zoho-sms',
     async send(phone, code) {
-      await send(opts, 'zoho-sms', '/sms', {
+      await send('/sms', {
         sender_key: opts.senderKey,
         ...templateRef(opts.template),
         to: [{ mobile_no: phone }],
@@ -73,11 +107,12 @@ export function createZohoSmsOtp(
 export function createZohoWhatsappOtp(
   opts: ZohoBase & { from: string; template: string; variable?: string },
 ): OtpChannel {
+  const send = zohoSender(opts, 'zoho-whatsapp');
   return {
     name: 'whatsapp',
     provider: 'zoho-whatsapp',
     async send(phone, code) {
-      await send(opts, 'zoho-whatsapp', '/whatsapp', {
+      await send('/whatsapp', {
         from: opts.from,
         to: phone,
         ...templateRef(opts.template),
@@ -90,10 +125,11 @@ export function createZohoWhatsappOtp(
 
 // Transactional email: POST /email from a verified sender domain.
 export function createZohoMailer(opts: ZohoBase & { fromAddress: string; fromName: string }): Mailer {
+  const send = zohoSender(opts, 'zoho-email');
   return {
     provider: 'zoho-email',
     async send(message) {
-      await send(opts, 'zoho-email', '/email', {
+      await send('/email', {
         from: { address: opts.fromAddress, name: opts.fromName },
         to: [{ email_address: { address: message.to.address, ...(message.to.name ? { name: message.to.name } : {}) } }],
         subject: message.subject,

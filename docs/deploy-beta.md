@@ -270,7 +270,7 @@ Zoho CPaaS SMS works for accounts in Zoho's **India data centre** and sends to I
 2. Agents → your agent → **SMTP/API → API Setup**: copy the **SMS** API key → `ZOHO_SMS_API_KEY`.
 3. Put the sender's key in `ZOHO_SMS_SENDER_KEY`, and the template's key (or alias) in `ZOHO_SMS_OTP_TEMPLATE`.
 4. If the merge tag isn't `{{otp}}`, set `ZOHO_SMS_OTP_VARIABLE`.
-5. If your account's API address isn't `https://cpaas.zoho.com/v1.1`, set `ZOHO_CPAAS_BASE_URL`.
+5. Leave `ZOHO_CPAAS_BASE_URL` blank: the API tries the India region (`cpaas.zoho.in`) first and the global one (`cpaas.zoho.com`) if India turns the key away. Set it only to pin one region.
 
 Zoho can also send WhatsApp (`ZOHO_WHATSAPP_*`). It is used only after Meta direct when both are set.
 
