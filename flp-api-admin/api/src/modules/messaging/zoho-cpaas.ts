@@ -51,15 +51,19 @@ function wrongRegion(err: unknown): boolean {
   return err.status >= 500 && !/\b[A-Z]+_\d+\b/.test(err.detail);
 }
 
+// Zoho shows the key as "Zoho-enczapikey <key>"; pasted whole, the prefix would be sent twice.
+export const bareZohoKey = (key: string) => key.trim().replace(/^Zoho-enczapikey\s+/i, '').trim();
+
 // One sender per key: remembers the region that took the key.
 function zohoSender(opts: ZohoBase, provider: string) {
+  const apiKey = bareZohoKey(opts.apiKey);
   const regions = opts.baseUrl ? [opts.baseUrl] : [...ZOHO_CPAAS_REGION_URLS];
   let working: string | null = opts.baseUrl ?? null;
   const post = (base: string, path: string, body: unknown) =>
     postJson({
       provider,
       url: `${base.replace(/\/+$/, '')}${path}`,
-      headers: { authorization: `Zoho-enczapikey ${opts.apiKey}` },
+      headers: { authorization: `Zoho-enczapikey ${apiKey}` },
       body,
       fetch: opts.fetch,
       errorDetail: zohoErrorDetail,

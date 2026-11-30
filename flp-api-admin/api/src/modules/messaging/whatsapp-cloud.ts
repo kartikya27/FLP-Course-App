@@ -27,7 +27,9 @@ export function createMetaWhatsappOtp(opts: {
   graphVersion?: string;
   fetch?: FetchLike;
 }): OtpChannel {
-  const url = `https://graph.facebook.com/${opts.graphVersion ?? WHATSAPP_GRAPH_DEFAULT_VERSION}/${encodeURIComponent(opts.phoneNumberId)}/messages`;
+  const url = `https://graph.facebook.com/${opts.graphVersion ?? WHATSAPP_GRAPH_DEFAULT_VERSION}/${encodeURIComponent(opts.phoneNumberId.trim())}/messages`;
+  // A token pasted as "Bearer <token>" would be sent with the word twice.
+  const token = opts.accessToken.trim().replace(/^Bearer\s+/i, '').trim();
   return {
     name: 'whatsapp',
     provider: 'meta-whatsapp',
@@ -39,7 +41,7 @@ export function createMetaWhatsappOtp(opts: {
       await postJson({
         provider: 'meta-whatsapp',
         url,
-        headers: { authorization: `Bearer ${opts.accessToken}` },
+        headers: { authorization: `Bearer ${token}` },
         body: {
           messaging_product: 'whatsapp',
           recipient_type: 'individual',

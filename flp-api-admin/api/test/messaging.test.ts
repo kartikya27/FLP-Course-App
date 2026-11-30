@@ -106,6 +106,15 @@ describe('Zoho CPaaS', () => {
     expect(pinned.calls.map((c) => c.url)).toEqual(['https://cpaas.zoho.com/v1.1/sms']);
   });
 
+  it('sends the key once when it was pasted with its "Zoho-enczapikey" prefix', async () => {
+    const { fetch, calls } = fakeFetch();
+    const mailer = createZohoMailer({ apiKey: ' Zoho-enczapikey PHtE6r0L== ', fromAddress: 'no-reply@flp.test', fromName: 'FLP', fetch });
+
+    await mailer.send(loginCodeEmail({ to: 'a@flp.test', name: null, code: '123456', minutes: 10 }));
+
+    expect(calls[0]!.headers.authorization).toBe('Zoho-enczapikey PHtE6r0L==');
+  });
+
   it("reports Zoho's error message", async () => {
     const { fetch } = fakeFetch({ status: 401, body: { error: { code: 'TM_4001', message: 'Access Denied' } } });
     const sms = createZohoSmsOtp({ apiKey: 'bad', senderKey: 's', template: 't', fetch });
@@ -118,6 +127,16 @@ describe('Zoho CPaaS', () => {
 });
 
 describe('Meta WhatsApp Cloud API', () => {
+  it('sends the token once when it was pasted with "Bearer"', async () => {
+    const { fetch, calls } = fakeFetch({ status: 200, body: { messages: [{ id: 'wamid.1' }] } });
+    const whatsapp = createMetaWhatsappOtp({ accessToken: 'Bearer meta-token ', phoneNumberId: ' 1234567890 ', template: 'flp_login', fetch });
+
+    await whatsapp.send('+919876543210', '654321');
+
+    expect(calls[0]!.headers.authorization).toBe('Bearer meta-token');
+    expect(calls[0]!.url).toBe('https://graph.facebook.com/v23.0/1234567890/messages');
+  });
+
   it('sends the authentication template with the code in the body and the copy-code button', async () => {
     const { fetch, calls } = fakeFetch({ status: 200, body: { messages: [{ id: 'wamid.1' }] } });
     const whatsapp = createMetaWhatsappOtp({ accessToken: 'meta-token', phoneNumberId: '1234567890', template: 'flp_login', fetch });
