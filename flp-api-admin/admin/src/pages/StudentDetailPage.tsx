@@ -1,9 +1,17 @@
-import { ArrowLeft, BookOpen, KeyRound, Radio, Receipt, X } from 'lucide-react'
+import { ArrowLeft, BookOpen, KeyRound, Pencil, Radio, Receipt, UserMinus, Users, X } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
 import { toast } from 'sonner'
-import { useAdminCourses, useAdminLiveClasses, useGrantAccess, useRevokeAccess, useStudent, useUpdateStudent } from '@/api/hooks'
-import type { AdminEnrollment, AdminOrder, AdminStudent } from '@/api/types'
+import {
+  useAdminCourses,
+  useAdminLiveClasses,
+  useGrantAccess,
+  useRemoveFromBatch,
+  useRevokeAccess,
+  useStudent,
+  useUpdateStudent,
+} from '@/api/hooks'
+import type { AdminEnrollment, AdminOrder, AdminStudent, StudentBatch } from '@/api/types'
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { DeleteButton } from '@/components/DeleteButton'
 import { Field, NativeSelect } from '@/components/Field'
@@ -13,6 +21,7 @@ import { errorMessage } from '@/lib/error-message'
 import { StatusBadge } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatIstDate, formatIstDateTime, formatPhone, formatPrice, fromIstInput } from '@/lib/format'
@@ -164,6 +173,57 @@ function AccessCard({ studentId, enrollments }: { studentId: string; enrollments
   )
 }
 
+function BatchesCard({ studentId, batches }: { studentId: string; batches: StudentBatch[] }) {
+  const remove = useRemoveFromBatch(studentId)
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Batches</CardTitle>
+        <CardDescription>Add students to a batch from the batch’s page.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {batches.length === 0 ? (
+          <p className="text-muted-foreground flex items-center gap-2 text-sm">
+            <Users className="size-4" /> Not in any batch.
+          </p>
+        ) : (
+          <ul className="divide-y rounded-lg border">
+            {batches.map((b) => (
+              <li key={b.id} className="flex items-center gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <Link to={`/batches/${b.id}`} className="truncate text-sm font-medium hover:underline">
+                    {b.name}
+                  </Link>
+                  <p className="text-muted-foreground text-xs">
+                    Joined {formatIstDate(b.addedAt)} · attends {b.mode}
+                  </p>
+                </div>
+                <StatusBadge value={b.status} />
+                <ConfirmButton
+                  trigger={
+                    <Button variant="ghost" size="icon" aria-label={`Remove from ${b.name}`}>
+                      <UserMinus className="text-destructive size-4" />
+                    </Button>
+                  }
+                  title={`Remove the student from "${b.name}"?`}
+                  description="They lose the batch’s classes, recordings and chat. Course access they bought stays."
+                  confirmLabel="Remove from batch"
+                  onConfirm={() =>
+                    remove.mutate(b.id, {
+                      onSuccess: () => toast.success(`Removed from ${b.name}`),
+                      onError: (err) => toast.error(errorMessage(err)),
+                    })
+                  }
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
 function OrdersCard({ orders }: { orders: AdminOrder[] }) {
   return (
     <Card>
@@ -204,6 +264,62 @@ function OrdersCard({ orders }: { orders: AdminOrder[] }) {
   )
 }
 
+function EditName({ student }: { student: AdminStudent }) {
+  const update = useUpdateStudent(student.id)
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState(student.fullName ?? '')
+  const [error, setError] = useState<string | null>(null)
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (name.trim().length < 2) return setError('Enter the student’s name')
+    update.mutate(
+      { fullName: name.trim() },
+      {
+        onSuccess: () => {
+          toast.success('Name saved')
+          setOpen(false)
+        },
+        onError: (err) => setError(errorMessage(err)),
+      },
+    )
+  }
+
+  return (
+    <>
+      <Button
+        variant="outline"
+        onClick={() => {
+          setName(student.fullName ?? '')
+          setError(null)
+          setOpen(true)
+        }}
+      >
+        <Pencil className="size-4" /> Edit name
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <form onSubmit={submit} className="space-y-4">
+            <DialogHeader>
+              <DialogTitle>Edit name</DialogTitle>
+              <DialogDescription>The name shown in the app and to the student’s teachers.</DialogDescription>
+            </DialogHeader>
+            <Field id="student-name" label="Full name">
+              <Input id="student-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
+            </Field>
+            {error ? <p className="text-destructive text-sm">{error}</p> : null}
+            <DialogFooter>
+              <Button type="submit" disabled={update.isPending}>
+                Save
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}
+
 function StatusAction({ student }: { student: AdminStudent }) {
   const update = useUpdateStudent(student.id)
   const setStatus = (status: 'active' | 'blocked') =>
@@ -236,7 +352,7 @@ export function StudentDetailPage() {
 
   if (detail.isPending) return <LoadingRows rows={6} />
   if (detail.isError) return <ErrorState error={detail.error} onRetry={() => detail.refetch()} />
-  const { student, enrollments, orders } = detail.data
+  const { student, enrollments, batches, orders } = detail.data
 
   return (
     <>
@@ -251,6 +367,7 @@ export function StudentDetailPage() {
         actions={
           <>
             <StatusBadge value={student.status} />
+            <EditName student={student} />
             <StatusAction student={student} />
             <DeleteButton kind="students" id={student.id} name={student.fullName || formatPhone(student.phone)} what="student" consequence="Their login, course access, batch places and messages are deleted." goTo="/students" />
           </>
@@ -258,7 +375,10 @@ export function StudentDetailPage() {
       />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <AccessCard studentId={student.id} enrollments={enrollments} />
-        <OrdersCard orders={orders} />
+        <div className="space-y-6">
+          <BatchesCard studentId={student.id} batches={batches ?? []} />
+          <OrdersCard orders={orders} />
+        </div>
       </div>
     </>
   )

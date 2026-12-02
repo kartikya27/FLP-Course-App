@@ -1,9 +1,10 @@
-import { ArrowLeft, BadgeCheck } from 'lucide-react'
+import { ArrowLeft, BadgeCheck, Trash2 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
-import { useAnswerDoubt, useDoubtThread } from '@/api/hooks'
+import { useAnswerDoubt, useDeleteDoubt, useDeleteDoubtReply, useDoubtThread } from '@/api/hooks'
 import type { DoubtAuthor } from '@/api/types'
+import { ConfirmButton } from '@/components/ConfirmButton'
 import { Field } from '@/components/Field'
 import { PageHeader } from '@/components/PageHeader'
 import { ErrorState, LoadingRows } from '@/components/States'
@@ -43,6 +44,9 @@ export function DoubtThreadPage() {
   const { id = '' } = useParams()
   const thread = useDoubtThread(id)
   const answer = useAnswerDoubt(id)
+  const removeDoubt = useDeleteDoubt()
+  const removeReply = useDeleteDoubtReply(id)
+  const navigate = useNavigate()
   const [body, setBody] = useState('')
   const [error, setError] = useState<string | null>(null)
 
@@ -71,7 +75,30 @@ export function DoubtThreadPage() {
       <PageHeader
         title={d.title}
         description={[d.course.title, d.lesson?.title].filter(Boolean).join(' · ')}
-        actions={<StatusBadge value={d.status} />}
+        actions={
+          <>
+            <StatusBadge value={d.status} />
+            <ConfirmButton
+              trigger={
+                <Button variant="outline" className="text-destructive" disabled={removeDoubt.isPending}>
+                  <Trash2 className="size-4" /> Delete doubt
+                </Button>
+              }
+              title="Delete this doubt?"
+              description="The question and all its replies are removed for everyone, including the student. This cannot be undone."
+              confirmLabel="Delete doubt"
+              onConfirm={() =>
+                removeDoubt.mutate(d.id, {
+                  onSuccess: () => {
+                    toast.success('Doubt deleted')
+                    navigate('/doubts')
+                  },
+                  onError: (err) => toast.error(errorMessage(err)),
+                })
+              }
+            />
+          </>
+        }
       />
       <Card className="mb-4">
         <CardContent className="space-y-3">
@@ -89,7 +116,25 @@ export function DoubtThreadPage() {
             key={r.id}
             className={cn('rounded-lg border p-4', r.author.isStaff ? 'border-brand-blue/30 bg-brand-blue/5' : 'bg-background')}
           >
-            <Author author={r.author} at={r.createdAt} />
+            <div className="flex items-start justify-between gap-2">
+              <Author author={r.author} at={r.createdAt} />
+              <ConfirmButton
+                trigger={
+                  <Button variant="ghost" size="icon" className="-mt-1.5 size-7" aria-label="Delete this reply" disabled={removeReply.isPending}>
+                    <Trash2 className="text-destructive size-3.5" />
+                  </Button>
+                }
+                title="Delete this reply?"
+                description="It is removed for everyone, including the student. This cannot be undone."
+                confirmLabel="Delete reply"
+                onConfirm={() =>
+                  removeReply.mutate(r.id, {
+                    onSuccess: () => toast.success('Reply deleted'),
+                    onError: (err) => toast.error(errorMessage(err)),
+                  })
+                }
+              />
+            </div>
             <div className="mt-2">
               <Paragraphs text={r.body} />
             </div>

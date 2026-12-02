@@ -2,7 +2,7 @@ import { and, desc, eq, ilike, like, or, sql, type SQL } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
-import { courses, enrollments, liveClasses, orders, profiles, type Enrollment } from '../../db/schema/index.js';
+import { batches, batchMembers, courses, enrollments, liveClasses, orders, profiles, type Enrollment } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
 import { normalizeIndianPhone } from '../../lib/phone.js';
 import { activeCourseEnrollment, hasLiveClassAccess } from '../access/access.repo.js';
@@ -29,6 +29,24 @@ const enrollmentSchema = z.object({
   item: z.object({ type: z.enum(['course', 'live_class']), id: z.uuid(), title: z.string() }),
   source: z.enum(['purchase', 'free', 'admin_assigned']),
   status: z.enum(['active', 'revoked']),
+  startsAt: z.date(),
+  expiresAt: z.date().nullable(),
+  isActive: z.boolean(),
+});
+
+const studentBatchSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  status: z.enum(['active', 'completed', 'archived']),
+  mode: z.enum(['online', 'offline']),
+  addedAt: z.date(),
+});
+
+// Who has a course: one row per active access record (bought, free or given by the admin).
+const courseStudentSchema = z.object({
+  enrollmentId: z.uuid(),
+  student: z.object({ id: z.uuid(), fullName: z.string().nullable(), phone: z.string().nullable() }),
+  source: z.enum(['purchase', 'free', 'admin_assigned']),
   startsAt: z.date(),
   expiresAt: z.date().nullable(),
   isActive: z.boolean(),
@@ -168,16 +186,28 @@ export const adminStudentsRoutes: FastifyPluginAsyncZod<{ db: Db; provisionAuthU
       schema: {
         params: id,
         response: {
-          200: z.object({ student: studentSchema, enrollments: z.array(enrollmentSchema), orders: z.array(adminOrderSchema) }),
+          200: z.object({
+            student: studentSchema,
+            enrollments: z.array(enrollmentSchema),
+            batches: z.array(studentBatchSchema),
+            orders: z.array(adminOrderSchema),
+          }),
         },
       },
     },
     async (request) => {
       const student = await loadStudent(db, request.params.id);
       const orderRows = await adminOrderRows(db).where(eq(orders.userId, student.id)).limit(100);
+      const batchRows = await db
+        .select({ id: batches.id, name: batches.name, status: batches.status, mode: batchMembers.mode, addedAt: batchMembers.addedAt })
+        .from(batchMembers)
+        .innerJoin(batches, eq(batchMembers.batchId, batches.id))
+        .where(eq(batchMembers.userId, student.id))
+        .orderBy(desc(batchMembers.addedAt));
       return {
         student,
         enrollments: await enrollmentDtos(db, eq(enrollments.userId, student.id)),
+        batches: batchRows,
         orders: orderRows.map(toAdminOrder),
       };
     },
@@ -275,6 +305,33 @@ export const adminStudentsRoutes: FastifyPluginAsyncZod<{ db: Db; provisionAuthU
         details: { studentId: student.id, courseId, liveClassId, expiresAt },
       });
       return reply.status(201).send(toEnrollment(created, title));
+    },
+  );
+
+  app.get(
+    '/v1/admin/courses/:id/students',
+    { ...admin, schema: { params: id, response: { 200: z.array(courseStudentSchema) } } },
+    async (request) => {
+      const [course] = await db.select({ id: courses.id }).from(courses).where(eq(courses.id, request.params.id));
+      if (!course) throw new AppError(404, 'COURSE_NOT_FOUND', 'Course not found');
+      const rows = await db
+        .select({ enrollment: enrollments, fullName: profiles.fullName, phone: profiles.phone })
+        .from(enrollments)
+        .innerJoin(profiles, eq(enrollments.userId, profiles.id))
+        .where(and(eq(enrollments.courseId, course.id), eq(enrollments.status, 'active')))
+        .orderBy(desc(enrollments.createdAt))
+        .limit(1000);
+      return rows.map(({ enrollment: e, fullName, phone }) => {
+        const dto = toEnrollment(e, '');
+        return {
+          enrollmentId: e.id,
+          student: { id: e.userId, fullName, phone },
+          source: dto.source,
+          startsAt: dto.startsAt,
+          expiresAt: dto.expiresAt,
+          isActive: dto.isActive,
+        };
+      });
     },
   );
 

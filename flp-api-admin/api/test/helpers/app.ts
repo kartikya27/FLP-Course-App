@@ -31,7 +31,7 @@ export interface TestContextOptions extends Partial<Omit<BuildAppOptions, 'db' |
   // Turns on demo teacher login with this shared password.
   demoTeacherPassword?: string;
   // Turns on login codes sent by the API (fake channels / mailer from the test).
-  codeLogin?: { otpChannels?: OtpChannel[]; mailer?: Mailer; maxSendsPerHour?: number };
+  codeLogin?: { otpChannels?: OtpChannel[]; mailer?: Mailer; maxSendsPerHour?: number; review?: { phone: string; code: string } };
 }
 
 export async function createTestContext(opts: TestContextOptions = {}): Promise<TestContext> {
@@ -56,6 +56,7 @@ export async function createTestContext(opts: TestContextOptions = {}): Promise<
         otpChannels: codeLogin.otpChannels ?? [],
         mailer: codeLogin.mailer,
         maxSendsPerHour: codeLogin.maxSendsPerHour,
+        review: codeLogin.review,
       }
     : undefined;
   const app = await buildApp({

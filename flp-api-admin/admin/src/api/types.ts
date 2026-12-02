@@ -111,6 +111,25 @@ export interface AdminEnrollment {
   isActive: boolean
 }
 
+// A batch the student is in (their page).
+export interface StudentBatch {
+  id: string
+  name: string
+  status: BatchStatus
+  mode: AttendanceMode
+  addedAt: string
+}
+
+// Someone with access to a course (the course page).
+export interface CourseStudent {
+  enrollmentId: string
+  student: { id: string; fullName: string | null; phone: string | null }
+  source: AdminEnrollment['source']
+  startsAt: string
+  expiresAt: string | null
+  isActive: boolean
+}
+
 export interface AdminOrder {
   id: string
   student: { id: string; fullName: string | null; phone: string | null }

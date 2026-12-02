@@ -3,6 +3,7 @@ import { createRemoteJWKSet } from 'jose';
 import { buildApp } from './app.js';
 import { loadEnv, type Env } from './config/env.js';
 import { createDb, type Db } from './db/client.js';
+import { normalizeIndianPhone } from './lib/phone.js';
 import { createTokenVerifier } from './lib/token-verifier.js';
 import type { CodeLogin, DemoLogin } from './modules/auth/auth.routes.js';
 import type { AppConfig } from './modules/app-config/app-config.routes.js';
@@ -80,14 +81,16 @@ const demo = demoLogin(env, provisionAuthUser);
 const mailer = mailerFromEnv(env);
 const otpChannels = otpChannelsFromEnv(env);
 // Codes the API sends itself: students by WhatsApp or SMS, staff by email (Zoho CPaaS / Meta).
+const reviewPhone = env.REVIEW_PHONE ? normalizeIndianPhone(env.REVIEW_PHONE) : null;
 const login: CodeLogin | undefined =
-  env.AUTH_TOKEN_SECRET && (otpChannels.length > 0 || mailer)
+  env.AUTH_TOKEN_SECRET && (otpChannels.length > 0 || mailer || reviewPhone)
     ? {
         auth: createApiAuth({ secret: env.AUTH_TOKEN_SECRET }),
         secret: env.AUTH_TOKEN_SECRET,
         otpChannels,
         mailer,
         maxSendsPerHour: env.OTP_MAX_SENDS_PER_HOUR,
+        review: reviewPhone && env.REVIEW_OTP_CODE ? { phone: reviewPhone, code: env.REVIEW_OTP_CODE } : undefined,
       }
     : undefined;
 if (login && !provisionAuthUser) throw new Error('Login codes on a hosted database need SUPABASE_SERVICE_ROLE_KEY');

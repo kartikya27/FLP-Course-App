@@ -28,6 +28,8 @@ import type {
   AdminOrder,
   AdminSection,
   AdminStudent,
+  CourseStudent,
+  StudentBatch,
   AdminCategory,
   Category,
   Dashboard,
@@ -48,6 +50,7 @@ export const keys = {
   live: (scope?: 'upcoming' | 'past' | 'all') => ['admin-live', scope ?? 'default'] as const,
   students: (search: string) => ['admin-students', search] as const,
   student: (id: string) => ['admin-student', id] as const,
+  courseStudents: (courseId: string) => ['course-students', courseId] as const,
   orders: (status?: OrderStatus) => ['admin-orders', status ?? 'all'] as const,
   doubts: (status?: 'open' | 'answered') => ['admin-doubts', status ?? 'all'] as const,
   doubt: (id: string) => ['doubt', id] as const,
@@ -256,6 +259,22 @@ export const useUpdateLiveClass = () =>
 export const useCancelLiveClass = () =>
   useLiveMutation((id: string) => apiFetch<AdminLiveClass>(`/v1/admin/live-classes/${id}/cancel`, { method: 'POST' }))
 
+// A batch class's teacher (or the admin) renames, moves or cancels it.
+export interface ClassEditInput {
+  title?: string
+  description?: string
+  startsAt?: string
+  durationMinutes?: number
+}
+
+export const useEditClass = () =>
+  useLiveMutation(({ id, body }: { id: string; body: ClassEditInput }) =>
+    apiFetch<AdminLiveClass>(`/v1/staff/live-classes/${id}`, json('PATCH', body)),
+  )
+
+export const useCancelClass = () =>
+  useLiveMutation((id: string) => apiFetch<AdminLiveClass>(`/v1/staff/live-classes/${id}/cancel`, { method: 'POST' }))
+
 export function useStudents(search: string) {
   return useQuery({
     queryKey: keys.students(search),
@@ -280,7 +299,9 @@ export function useStudent(id: string) {
   return useQuery({
     queryKey: keys.student(id),
     queryFn: () =>
-      apiFetch<{ student: AdminStudent; enrollments: AdminEnrollment[]; orders: AdminOrder[] }>(`/v1/admin/students/${id}`),
+      apiFetch<{ student: AdminStudent; enrollments: AdminEnrollment[]; batches: StudentBatch[]; orders: AdminOrder[] }>(
+        `/v1/admin/students/${id}`,
+      ),
   })
 }
 
@@ -313,6 +334,32 @@ export const useRevokeAccess = (studentId: string) =>
     apiFetch(`/v1/admin/enrollments/${enrollmentId}`, { method: 'DELETE' }),
   )
 
+export const useRemoveFromBatch = (studentId: string) =>
+  useStudentMutation(studentId, (batchId: string) =>
+    apiFetch(`/v1/admin/batches/${batchId}/members/${studentId}`, { method: 'DELETE' }),
+  )
+
+// Who has a course (admin).
+export function useCourseStudents(courseId: string) {
+  return useQuery({
+    queryKey: keys.courseStudents(courseId),
+    queryFn: () => apiFetch<CourseStudent[]>(`/v1/admin/courses/${courseId}/students`),
+  })
+}
+
+export function useRemoveCourseStudent(courseId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (enrollmentId: string) => apiFetch(`/v1/admin/enrollments/${enrollmentId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: keys.courseStudents(courseId) })
+      client.invalidateQueries({ queryKey: ['admin-student'] })
+      client.invalidateQueries({ queryKey: ['admin-students'] })
+      client.invalidateQueries({ queryKey: keys.dashboard })
+    },
+  })
+}
+
 export function useAdminOrders(status?: OrderStatus) {
   return useQuery({
     queryKey: keys.orders(status),
@@ -332,6 +379,26 @@ export function useAdminDoubts(status?: 'open' | 'answered') {
 
 export function useDoubtThread(id: string) {
   return useQuery({ queryKey: keys.doubt(id), queryFn: () => apiFetch<DoubtThread>(`/v1/doubts/${id}`) })
+}
+
+// Removing a doubt (admin or the course's teacher) or a reply.
+export function useDeleteDoubt() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => apiFetch(`/v1/doubts/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: ['admin-doubts'] })
+      client.invalidateQueries({ queryKey: keys.dashboard })
+    },
+  })
+}
+
+export function useDeleteDoubtReply(doubtId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (replyId: string) => apiFetch(`/v1/doubt-replies/${replyId}`, { method: 'DELETE' }),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.doubt(doubtId) }),
+  })
 }
 
 export function useAnswerDoubt(id: string) {

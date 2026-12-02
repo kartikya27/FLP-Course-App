@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useAdminCourses, useSaveBatch, useStaffBatches } from '@/api/hooks'
+import type { Batch, BatchStatus } from '@/api/types'
 import { useAuth } from '@/auth/AuthProvider'
 import { DeleteButton } from '@/components/DeleteButton'
 import { Field, NativeSelect } from '@/components/Field'
@@ -17,17 +18,25 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { errorMessage } from '@/lib/error-message'
 import { formatIstDate, formatIstDay, formatIstTime } from '@/lib/format'
 
-function NewBatchForm({ onDone }: { onDone: () => void }) {
+const statusLabels: Record<BatchStatus, string> = {
+  active: 'Active',
+  completed: 'Completed',
+  archived: 'Archived (hidden from students)',
+}
+
+// A new batch, or (with `batch`) changes to an existing one.
+export function BatchForm({ batch, onDone }: { batch?: Batch; onDone: () => void }) {
   const navigate = useNavigate()
   const courses = useAdminCourses()
   const save = useSaveBatch()
   const [form, setForm] = useState({
-    name: '',
-    courseId: '',
-    teacherId: '',
-    startsOn: new Date().toISOString().slice(0, 10),
-    endsOn: '',
-    capacity: '5',
+    name: batch?.name ?? '',
+    courseId: batch?.course?.id ?? '',
+    teacherId: batch?.teacher.id ?? '',
+    startsOn: batch?.startsOn ?? new Date().toISOString().slice(0, 10),
+    endsOn: batch?.endsOn ?? '',
+    capacity: batch ? (batch.capacity === null ? '' : String(batch.capacity)) : '5',
+    status: batch?.status ?? ('active' as BatchStatus),
   })
   const [error, setError] = useState<string | null>(null)
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [key]: e.target.value }))
@@ -38,24 +47,26 @@ function NewBatchForm({ onDone }: { onDone: () => void }) {
     if (!form.teacherId) return setError('Choose the teacher')
     const capacity = form.capacity.trim() ? Number(form.capacity) : null
     if (capacity !== null && (!Number.isInteger(capacity) || capacity < 1)) return setError('Seats must be a whole number')
+    if (batch && capacity !== null && capacity < batch.memberCount) {
+      return setError(`The batch already has ${batch.memberCount} students`)
+    }
+    if (form.endsOn && form.endsOn < form.startsOn) return setError('The end date is before the start date')
     setError(null)
+    const body = {
+      name: form.name.trim(),
+      courseId: form.courseId || null,
+      teacherId: form.teacherId,
+      startsOn: form.startsOn,
+      endsOn: form.endsOn || null,
+      capacity,
+    }
     save.mutate(
+      batch ? { id: batch.id, body: { ...body, status: form.status } } : { body: { ...body, description: '' } },
       {
-        body: {
-          name: form.name.trim(),
-          description: '',
-          courseId: form.courseId || null,
-          teacherId: form.teacherId,
-          startsOn: form.startsOn,
-          endsOn: form.endsOn || null,
-          capacity,
-        },
-      },
-      {
-        onSuccess: (batch) => {
-          toast.success('Batch created. Add students and classes next.')
+        onSuccess: (saved) => {
+          toast.success(batch ? 'Batch saved' : 'Batch created. Add students and classes next.')
           onDone()
-          navigate(`/batches/${batch.id}`)
+          if (!batch) navigate(`/batches/${saved.id}`)
         },
         onError: (err) => setError(errorMessage(err)),
       },
@@ -65,8 +76,12 @@ function NewBatchForm({ onDone }: { onDone: () => void }) {
   return (
     <form onSubmit={submit} className="space-y-4">
       <DialogHeader>
-        <DialogTitle>New batch</DialogTitle>
-        <DialogDescription>A small group taught together, with its own classes and a private chat with the teacher.</DialogDescription>
+        <DialogTitle>{batch ? 'Edit batch' : 'New batch'}</DialogTitle>
+        <DialogDescription>
+          {batch
+            ? 'Rename the batch, change its teacher, course, dates or seats, or mark it completed.'
+            : 'A small group taught together, with its own classes and a private chat with the teacher.'}
+        </DialogDescription>
       </DialogHeader>
       <Field id="batch-name" label="Batch name">
         <Input id="batch-name" value={form.name} onChange={set('name')} placeholder="Home Business — Evening Batch" maxLength={100} />
@@ -94,11 +109,22 @@ function NewBatchForm({ onDone }: { onDone: () => void }) {
         <Field id="batch-capacity" label="Seats" hint="Leave empty for no limit">
           <Input id="batch-capacity" inputMode="numeric" value={form.capacity} onChange={set('capacity')} />
         </Field>
+        {batch ? (
+          <Field id="batch-status" label="Status">
+            <NativeSelect id="batch-status" value={form.status} onChange={set('status')}>
+              {(Object.keys(statusLabels) as BatchStatus[]).map((value) => (
+                <option key={value} value={value}>
+                  {statusLabels[value]}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+        ) : null}
       </div>
       {error ? <p className="text-destructive text-sm">{error}</p> : null}
       <DialogFooter>
         <Button type="submit" disabled={save.isPending}>
-          Create batch
+          {batch ? 'Save changes' : 'Create batch'}
         </Button>
       </DialogFooter>
     </form>
@@ -187,7 +213,7 @@ export function BatchesPage() {
         </div>
       )}
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-lg">{open ? <NewBatchForm onDone={() => setOpen(false)} /> : null}</DialogContent>
+        <DialogContent className="sm:max-w-lg">{open ? <BatchForm onDone={() => setOpen(false)} /> : null}</DialogContent>
       </Dialog>
     </>
   )

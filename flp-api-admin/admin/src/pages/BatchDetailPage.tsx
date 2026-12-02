@@ -1,4 +1,4 @@
-import { ArrowLeft, CalendarPlus, ClipboardCheck, Plus, UserMinus } from 'lucide-react'
+import { ArrowLeft, Ban, CalendarPlus, ClipboardCheck, Pencil, Plus, UserMinus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -6,6 +6,8 @@ import {
   useAddBatchMember,
   useAddSessions,
   useBatchRegister,
+  useCancelClass,
+  useEditClass,
   useRemoveBatchMember,
   useSetMemberMode,
   useStaffBatch,
@@ -32,9 +34,10 @@ import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { errorMessage } from '@/lib/error-message'
-import { formatIstDate, formatIstDay, formatIstTime, formatPhone, fromIstInput } from '@/lib/format'
+import { formatIstDate, formatIstDay, formatIstTime, formatPhone, fromIstInput, toIstInput } from '@/lib/format'
 import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
+import { BatchForm } from '@/pages/BatchesPage'
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
@@ -146,8 +149,82 @@ function SessionsForm({ batchId, onDone }: { batchId: string; onDone: () => void
   )
 }
 
-function SessionRow({ c }: { c: AdminLiveClass }) {
+// Rename a class, or move it / change its length before it starts. Students hear about a new time.
+function EditClassForm({ c, onDone }: { c: AdminLiveClass; onDone: () => void }) {
+  const edit = useEditClass()
+  const timeEditable = c.status === 'scheduled'
+  const [title, setTitle] = useState(c.title)
+  const [startsAt, setStartsAt] = useState(toIstInput(c.startsAt))
+  const [duration, setDuration] = useState(String(c.durationMinutes))
+  const [error, setError] = useState<string | null>(null)
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (title.trim().length < 3) return setError('Give the class a title')
+    const body: { title?: string; startsAt?: string; durationMinutes?: number } = {}
+    if (title.trim() !== c.title) body.title = title.trim()
+    if (timeEditable) {
+      const start = fromIstInput(startsAt)
+      if (!start) return setError('Pick the date and time')
+      const minutes = Number(duration)
+      if (!Number.isInteger(minutes) || minutes < 15) return setError('A class is at least 15 minutes')
+      if (new Date(start).getTime() !== new Date(c.startsAt).getTime()) {
+        if (new Date(start).getTime() <= Date.now()) return setError('The new time must be in the future')
+        body.startsAt = start
+      }
+      if (minutes !== c.durationMinutes) body.durationMinutes = minutes
+    }
+    if (!Object.keys(body).length) return onDone()
+    setError(null)
+    edit.mutate(
+      { id: c.id, body },
+      {
+        onSuccess: () => {
+          toast.success(body.startsAt ? 'Class moved. Its students have been told.' : 'Class saved')
+          onDone()
+        },
+        onError: (err) => setError(errorMessage(err)),
+      },
+    )
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <DialogHeader>
+        <DialogTitle>Edit class</DialogTitle>
+        <DialogDescription>
+          {timeEditable
+            ? 'Changing the time updates the Zoom meeting and tells the batch’s students.'
+            : 'This class has started or finished, so only its title can change.'}
+        </DialogDescription>
+      </DialogHeader>
+      <Field id="edit-class-title" label="Class title">
+        <Input id="edit-class-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={150} />
+      </Field>
+      {timeEditable ? (
+        <div className="grid grid-cols-2 gap-4">
+          <Field id="edit-class-starts" label="Starts at (IST)">
+            <Input id="edit-class-starts" type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} />
+          </Field>
+          <Field id="edit-class-duration" label="Duration (minutes)">
+            <Input id="edit-class-duration" inputMode="numeric" value={duration} onChange={(e) => setDuration(e.target.value)} />
+          </Field>
+        </div>
+      ) : null}
+      {error ? <p className="text-destructive text-sm">{error}</p> : null}
+      <DialogFooter>
+        <Button type="submit" disabled={edit.isPending}>
+          Save class
+        </Button>
+      </DialogFooter>
+    </form>
+  )
+}
+
+function SessionRow({ c, isAdmin }: { c: AdminLiveClass; isAdmin: boolean }) {
   const now = useNow()
+  const cancel = useCancelClass()
+  const [editing, setEditing] = useState(false)
   return (
     <TableRow>
       <TableCell>
@@ -175,13 +252,49 @@ function SessionRow({ c }: { c: AdminLiveClass }) {
             </Button>
           ) : null}
           <ClassActions liveClass={c} compact />
+          {c.status !== 'cancelled' ? (
+            <Button size="sm" variant="outline" onClick={() => setEditing(true)} aria-label={`Edit ${c.title}`}>
+              <Pencil className="size-3.5" /> Edit
+            </Button>
+          ) : null}
+          {c.status === 'scheduled' ? (
+            <ConfirmButton
+              trigger={
+                <Button size="sm" variant="outline" className="text-destructive" aria-label={`Cancel ${c.title}`}>
+                  <Ban className="size-3.5" /> Cancel
+                </Button>
+              }
+              title={`Cancel "${c.title}"?`}
+              description="Its Zoom meeting is deleted and the batch’s students are told. The class stays in the list as cancelled."
+              confirmLabel="Cancel class"
+              onConfirm={() =>
+                cancel.mutate(c.id, {
+                  onSuccess: () => toast.success('Class cancelled. Its students have been told.'),
+                  onError: (err) => toast.error(errorMessage(err)),
+                })
+              }
+            />
+          ) : null}
+          {isAdmin ? (
+            <DeleteButton
+              compact
+              kind="live-classes"
+              id={c.id}
+              name={c.title}
+              what="class"
+              consequence="It is removed from the batch with its attendance marks and recordings."
+            />
+          ) : null}
         </div>
+        <Dialog open={editing} onOpenChange={setEditing}>
+          <DialogContent className="sm:max-w-lg">{editing ? <EditClassForm c={c} onDone={() => setEditing(false)} /> : null}</DialogContent>
+        </Dialog>
       </TableCell>
     </TableRow>
   )
 }
 
-function ClassesTab({ detail }: { detail: BatchDetail }) {
+function ClassesTab({ detail, isAdmin }: { detail: BatchDetail; isAdmin: boolean }) {
   const [open, setOpen] = useState(false)
   const now = useNow()
   const upcoming = detail.sessions.filter((s) => new Date(s.endsAt).getTime() > now && s.status !== 'ended' && s.status !== 'cancelled')
@@ -212,12 +325,12 @@ function ClassesTab({ detail }: { detail: BatchDetail }) {
                     <TableHead>When (IST)</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Recording</TableHead>
-                    <TableHead className="w-[300px]" />
+                    <TableHead className="w-[380px]" />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {rows.map((c) => (
-                    <SessionRow key={c.id} c={c} />
+                    <SessionRow key={c.id} c={c} isAdmin={isAdmin} />
                   ))}
                 </TableBody>
               </Table>
@@ -452,6 +565,7 @@ export function BatchDetailPage() {
   const { id = '' } = useParams()
   const { status } = useAuth()
   const detail = useStaffBatch(id)
+  const [editing, setEditing] = useState(false)
 
   if (detail.isPending) return <LoadingRows rows={6} />
   if (detail.isError) return <ErrorState error={detail.error} onRetry={() => detail.refetch()} />
@@ -474,7 +588,12 @@ export function BatchDetailPage() {
           <>
             <StatusBadge value={batch.status} />
             {status === 'admin' ? (
-              <DeleteButton kind="batches" id={batch.id} name={batch.name} what="batch" consequence="Its classes (and their Zoom meetings), students list and chat are deleted too." goTo="/batches" />
+              <>
+                <Button variant="outline" onClick={() => setEditing(true)}>
+                  <Pencil className="size-4" /> Edit batch
+                </Button>
+                <DeleteButton kind="batches" id={batch.id} name={batch.name} what="batch" consequence="Its classes (and their Zoom meetings), students list and chat are deleted too." goTo="/batches" />
+              </>
             ) : null}
           </>
         }
@@ -499,7 +618,7 @@ export function BatchDetailPage() {
           <ChatPanel batchId={batch.id} members={members} />
         </TabsContent>
         <TabsContent value="classes">
-          <ClassesTab detail={detail.data} />
+          <ClassesTab detail={detail.data} isAdmin={status === 'admin'} />
         </TabsContent>
         <TabsContent value="students">
           <StudentsTab detail={detail.data} isAdmin={status === 'admin'} />
@@ -508,6 +627,9 @@ export function BatchDetailPage() {
           <RegisterTab batchId={batch.id} />
         </TabsContent>
       </Tabs>
+      <Dialog open={editing} onOpenChange={setEditing}>
+        <DialogContent className="sm:max-w-lg">{editing ? <BatchForm batch={batch} onDone={() => setEditing(false)} /> : null}</DialogContent>
+      </Dialog>
     </>
   )
 }

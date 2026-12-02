@@ -26,6 +26,7 @@ const ICONS: Record<string, LucideIcon> = {
   batch_message: MessageCircle,
   class_scheduled: CalendarClock,
   class_reminder: CalendarClock,
+  class_rescheduled: CalendarClock,
   class_cancelled: XCircle,
   doubt_reply: MessageCircleQuestion,
   payment: CreditCard,

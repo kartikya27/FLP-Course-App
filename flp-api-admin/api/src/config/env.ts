@@ -32,6 +32,10 @@ const envSchema = z
     DEMO_ADMIN_PASSWORD: optional(z.string().min(8, 'DEMO_ADMIN_PASSWORD must be at least 8 characters')),
     // Every active teacher with an email logs in to the admin panel with this password (local and demo only).
     DEMO_TEACHER_PASSWORD: optional(z.string().min(8, 'DEMO_TEACHER_PASSWORD must be at least 8 characters')),
+    // Google Play / App Store review login: this one number logs in with this code and no WhatsApp
+    // or SMS is sent. Allowed on production; every other number still needs a real code.
+    REVIEW_PHONE: optional(z.string().regex(/^(\+?91)?[6-9]\d{9}$/, 'REVIEW_PHONE is a 10-digit Indian mobile number')),
+    REVIEW_OTP_CODE: optional(z.string().regex(/^\d{6}$/, 'REVIEW_OTP_CODE must be 6 digits')),
     RAZORPAY_KEY_ID: optional(z.string()),
     RAZORPAY_KEY_SECRET: optional(z.string()),
     RAZORPAY_WEBHOOK_SECRET: optional(z.string()),
@@ -185,6 +189,10 @@ const envSchema = z
     allOrNone(['ZOHO_SMS_API_KEY', 'ZOHO_SMS_SENDER_KEY', 'ZOHO_SMS_OTP_TEMPLATE'], 'Zoho SMS');
     allOrNone(['ZOHO_WHATSAPP_API_KEY', 'ZOHO_WHATSAPP_FROM', 'ZOHO_WHATSAPP_OTP_TEMPLATE'], 'Zoho WhatsApp');
     allOrNone(['ZOHO_EMAIL_API_KEY', 'MAIL_FROM_ADDRESS'], 'Zoho email');
+    allOrNone(['REVIEW_PHONE', 'REVIEW_OTP_CODE'], 'Review login');
+    if (env.REVIEW_PHONE && !env.AUTH_TOKEN_SECRET) {
+      ctx.addIssue({ code: 'custom', path: ['AUTH_TOKEN_SECRET'], message: 'AUTH_TOKEN_SECRET is required for the review login' });
+    }
     const codeLogin = Boolean(env.WHATSAPP_ACCESS_TOKEN || env.ZOHO_SMS_API_KEY || env.ZOHO_WHATSAPP_API_KEY || env.ZOHO_EMAIL_API_KEY);
     if (codeLogin && !env.AUTH_TOKEN_SECRET) {
       ctx.addIssue({

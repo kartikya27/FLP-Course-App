@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowLeft, ArrowUp, FileText, Pencil, PlayCircle, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowUp, FileText, Pencil, PlayCircle, Plus, Trash2, UserMinus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -7,8 +7,10 @@ import {
   useAddSection,
   useAdminCourse,
   useCategories,
+  useCourseStudents,
   useDeleteLesson,
   useDeleteSection,
+  useRemoveCourseStudent,
   useRenameSection,
   useReorderLessons,
   useReorderSections,
@@ -31,8 +33,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
-import { paiseToRupees, rupeesToPaise } from '@/lib/format'
+import { formatIstDate, formatPhone, paiseToRupees, rupeesToPaise } from '@/lib/format'
 import { VideoUpload } from '@/components/VideoUpload'
 import { PdfPicker } from '@/components/PdfPicker'
 import { uploadLessonPdf } from '@/lib/upload-pdf'
@@ -484,6 +487,107 @@ function Curriculum({ course }: { course: AdminCourse }) {
   )
 }
 
+const accessSource = { purchase: 'Bought', free: 'Free', admin_assigned: 'Given by admin' } as const
+
+// Who has this course. Removing someone takes their access away (a purchase is not refunded).
+function CourseStudents({ courseId }: { courseId: string }) {
+  const students = useCourseStudents(courseId)
+  const remove = useRemoveCourseStudent(courseId)
+  const [search, setSearch] = useState('')
+
+  if (students.isPending) return <LoadingRows rows={3} />
+  if (students.isError) return <ErrorState error={students.error} onRetry={() => students.refetch()} />
+  const query = search.trim().toLowerCase()
+  const digits = query.replace(/\D/g, '')
+  const rows = students.data.filter(
+    (r) => !query || (r.student.fullName ?? '').toLowerCase().includes(query) || (digits && (r.student.phone ?? '').includes(digits)),
+  )
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+        <CardTitle className="text-base">Students ({students.data.length})</CardTitle>
+        {students.data.length > 5 ? (
+          <Input aria-label="Search students" placeholder="Search by name or number" value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-xs" />
+        ) : null}
+      </CardHeader>
+      <CardContent>
+        {students.data.length === 0 ? (
+          <p className="text-muted-foreground text-sm">Nobody has this course yet. Give access from a student’s page.</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Student</TableHead>
+                <TableHead>Mobile</TableHead>
+                <TableHead>Access</TableHead>
+                <TableHead>Until</TableHead>
+                <TableHead className="w-12" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((r) => {
+                const name = r.student.fullName ?? 'No name yet'
+                return (
+                  <TableRow key={r.enrollmentId}>
+                    <TableCell>
+                      <Link to={`/students/${r.student.id}`} className="font-medium hover:underline">
+                        {name}
+                      </Link>
+                    </TableCell>
+                    <TableCell className="text-sm">{formatPhone(r.student.phone)}</TableCell>
+                    <TableCell className="text-sm">
+                      {accessSource[r.source]} on {formatIstDate(r.startsAt)}
+                    </TableCell>
+                    <TableCell className="text-sm">
+                      {r.expiresAt ? (
+                        <span className={r.isActive ? undefined : 'text-destructive'}>
+                          {r.isActive ? formatIstDate(r.expiresAt) : `Expired ${formatIstDate(r.expiresAt)}`}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">No end date</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <ConfirmButton
+                        trigger={
+                          <Button variant="ghost" size="icon" aria-label={`Remove ${name} from the course`}>
+                            <UserMinus className="text-destructive size-4" />
+                          </Button>
+                        }
+                        title={`Remove ${name} from this course?`}
+                        description={
+                          r.source === 'purchase'
+                            ? 'They paid for it. Removing it does not refund them. They can no longer open it in the app.'
+                            : 'They can no longer open it in the app.'
+                        }
+                        confirmLabel="Remove student"
+                        onConfirm={() =>
+                          remove.mutate(r.enrollmentId, {
+                            onSuccess: () => toast.success(`${name} removed from the course`),
+                            onError: (err) => toast.error(errorMessage(err)),
+                          })
+                        }
+                      />
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+              {rows.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={5} className="text-muted-foreground py-6 text-center text-sm">
+                    No matching students.
+                  </TableCell>
+                </TableRow>
+              ) : null}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
 export function CourseEditorPage() {
   const { id = '' } = useParams()
   const course = useAdminCourse(id)
@@ -521,6 +625,9 @@ export function CourseEditorPage() {
       <div className="grid gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
         <CourseDetailsForm key={c.updatedAt} course={c} />
         <Curriculum course={c} />
+      </div>
+      <div className="mt-6">
+        <CourseStudents courseId={c.id} />
       </div>
     </>
   )

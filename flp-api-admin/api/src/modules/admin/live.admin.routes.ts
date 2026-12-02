@@ -9,7 +9,8 @@ import { liveClassParticipantIds } from '../access/access.repo.js';
 import { findBatch } from '../batches/batches.repo.js';
 import { endsAtSql } from '../live/live-time.js';
 import { staffLiveClassSchema, staffRows, toStaffDto } from '../live/live.staff.dto.js';
-import { createClassMeeting, meetingColumns, ownsMeeting, quietly, requireZoom } from '../live/zoom-meetings.js';
+import { cancelClass, classEditFields, notifyRescheduled, syncZoomMeeting, timeChanges } from '../live/class-changes.js';
+import { createClassMeeting, meetingColumns, requireZoom } from '../live/zoom-meetings.js';
 import { assignableTeacher } from '../teachers/teachers.repo.js';
 import type { ZoomApi } from '../zoom/zoom-api.js';
 import { recordAudit } from './audit.js';
@@ -17,12 +18,9 @@ import { recordAudit } from './audit.js';
 const id = z.object({ id: z.uuid() });
 
 const fields = {
-  title: z.string().trim().min(3, 'Title must be 3–150 characters').max(150),
-  description: z.string().trim().max(5000),
+  ...classEditFields,
   instructorName: z.string().trim().min(2, 'Instructor name is required').max(100),
   teacherId: z.uuid().nullable(),
-  startsAt: z.coerce.date(),
-  durationMinutes: z.number().int().min(15, 'At least 15 minutes').max(600),
   courseId: z.uuid().nullable(),
   pricePaise: z.number().int().min(0).max(10_000_000).nullable(),
   zoomMeetingId: z.string().trim().max(50).nullable(),
@@ -180,6 +178,7 @@ export const adminLiveRoutes: FastifyPluginAsyncZod<{ db: Db; zoomApi?: ZoomApi 
       const pricePaise = courseId || current.batchId ? null : b.pricePaise !== undefined ? b.pricePaise : current.pricePaise;
       assertSellable({ courseId, pricePaise, batchId: current.batchId });
       const teacher = await teacherFields(db, b.teacherId);
+      const { moved } = timeChanges(current, b);
 
       const next: Partial<LiveClass> = { courseId, pricePaise };
       if (b.title !== undefined) next.title = b.title;
@@ -190,6 +189,8 @@ export const adminLiveRoutes: FastifyPluginAsyncZod<{ db: Db; zoomApi?: ZoomApi 
       else if (b.instructorName !== undefined) next.instructorName = b.instructorName;
       if (b.zoomMeetingId !== undefined) Object.assign(next, { zoomMeetingId: b.zoomMeetingId || null, zoomJoinUrl: null });
       if (b.zoomPasscode !== undefined) next.zoomPasscode = b.zoomPasscode || null;
+      // A moved class is reminded again before its new start.
+      if (moved) next.reminderSentAt = null;
 
       if (b.autoZoom && !current.zoomMeetingId && b.zoomMeetingId === undefined) {
         const meeting = await createClassMeeting(db, requireZoom(zoomApi), {
@@ -200,15 +201,8 @@ export const adminLiveRoutes: FastifyPluginAsyncZod<{ db: Db; zoomApi?: ZoomApi 
           teacherId: next.teacherId ?? current.teacherId,
         });
         Object.assign(next, meetingColumns(meeting));
-      } else if (zoomApi && ownsMeeting(current) && b.zoomMeetingId === undefined) {
-        const changes = {
-          ...(next.title !== undefined && next.title !== current.title ? { topic: next.title } : {}),
-          ...(next.startsAt && next.startsAt.getTime() !== current.startsAt.getTime() ? { startsAt: next.startsAt } : {}),
-          ...(next.durationMinutes !== undefined && next.durationMinutes !== current.durationMinutes
-            ? { durationMinutes: next.durationMinutes }
-            : {}),
-        };
-        if (Object.keys(changes).length) await zoomApi.updateMeeting(current.zoomMeetingId!, changes);
+      } else if (b.zoomMeetingId === undefined) {
+        await syncZoomMeeting(zoomApi, current, next);
       }
 
       await db.update(liveClasses).set({ ...next, updatedAt: sql`now()` }).where(eq(liveClasses.id, current.id));
@@ -220,7 +214,9 @@ export const adminLiveRoutes: FastifyPluginAsyncZod<{ db: Db; zoomApi?: ZoomApi 
         entityId: current.id,
         details,
       });
-      return toStaffDto(await load(current.id));
+      const updated = await load(current.id);
+      if (moved) await notifyRescheduled({ db, notifier: app.notifier }, updated.liveClass);
+      return toStaffDto(updated);
     },
   );
 
@@ -229,27 +225,7 @@ export const adminLiveRoutes: FastifyPluginAsyncZod<{ db: Db; zoomApi?: ZoomApi 
     { ...admin, schema: { params: id, response: { 200: staffLiveClassSchema } } },
     async (request) => {
       const current = (await load(request.params.id)).liveClass;
-      await db
-        .update(liveClasses)
-        .set({ status: 'cancelled', updatedAt: sql`now()` })
-        .where(eq(liveClasses.id, current.id));
-      if (zoomApi && ownsMeeting(current)) {
-        await quietly(request.log, 'Could not delete the Zoom meeting', () => zoomApi.deleteMeeting(current.zoomMeetingId!));
-      }
-      await recordAudit(db, {
-        adminId: request.profile.id,
-        action: 'live_class.cancel',
-        entityType: 'live_class',
-        entityId: current.id,
-      });
-      if (current.status === 'scheduled' || current.status === 'live') {
-        await app.notifier.notify(await liveClassParticipantIds(db, current), {
-          kind: 'class_cancelled',
-          title: 'Class cancelled',
-          body: `${current.title} on ${formatIstDateTime(current.startsAt)} has been cancelled.`,
-          data: { screen: 'LiveClass', liveClassId: current.id },
-        });
-      }
+      await cancelClass({ db, zoomApi, notifier: app.notifier, log: request.log }, current, request.profile.id);
       return toStaffDto(await load(current.id));
     },
   );

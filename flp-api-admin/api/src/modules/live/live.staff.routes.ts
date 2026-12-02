@@ -6,6 +6,7 @@ import { batches, classRecordings, liveClasses } from '../../db/schema/index.js'
 import { AppError } from '../../lib/errors.js';
 import { recordAudit } from '../admin/audit.js';
 import type { ZoomApi } from '../zoom/zoom-api.js';
+import { cancelClass, classEditFields, notifyRescheduled, syncZoomMeeting, timeChanges } from './class-changes.js';
 import { classWindow, endsAtSql, MAX_EXTENSION_MIN } from './live-time.js';
 import { staffLiveClassSchema, staffRows, toStaffDto, type StaffRow } from './live.staff.dto.js';
 import { ownsMeeting, quietly, requireZoom } from './zoom-meetings.js';
@@ -105,6 +106,49 @@ export const staffLiveRoutes: FastifyPluginAsyncZod<{ db: Db; zoomApi?: ZoomApi 
         details: { minutes: request.body.minutes, totalExtended: total },
       });
       return toStaffDto(await loadOwn(request, c.id));
+    },
+  );
+
+  // Rename, move or lengthen a class (before it starts). Students hear about a new time.
+  app.patch(
+    '/v1/staff/live-classes/:id',
+    {
+      ...staff,
+      schema: { params: id, body: z.object(classEditFields).partial(), response: { 200: staffLiveClassSchema } },
+    },
+    async (request) => {
+      const current = (await loadOwn(request, request.params.id)).liveClass;
+      const b = request.body;
+      const { moved } = timeChanges(current, b);
+      const next: Partial<typeof current> = {};
+      if (b.title !== undefined) next.title = b.title;
+      if (b.description !== undefined) next.description = b.description;
+      if (b.startsAt !== undefined) next.startsAt = b.startsAt;
+      if (b.durationMinutes !== undefined) next.durationMinutes = b.durationMinutes;
+      if (moved) next.reminderSentAt = null;
+      if (!Object.keys(next).length) return toStaffDto(await loadOwn(request, current.id));
+      await syncZoomMeeting(zoomApi, current, next);
+      await db.update(liveClasses).set({ ...next, updatedAt: sql`now()` }).where(eq(liveClasses.id, current.id));
+      await recordAudit(db, {
+        adminId: request.profile.id,
+        action: 'live_class.update',
+        entityType: 'live_class',
+        entityId: current.id,
+        details: b,
+      });
+      const updated = await loadOwn(request, current.id);
+      if (moved) await notifyRescheduled({ db, notifier: app.notifier }, updated.liveClass);
+      return toStaffDto(updated);
+    },
+  );
+
+  app.post(
+    '/v1/staff/live-classes/:id/cancel',
+    { ...staff, schema: { params: id, response: { 200: staffLiveClassSchema } } },
+    async (request) => {
+      const current = (await loadOwn(request, request.params.id)).liveClass;
+      await cancelClass({ db, zoomApi, notifier: app.notifier, log: request.log }, current, request.profile.id);
+      return toStaffDto(await loadOwn(request, current.id));
     },
   );
 

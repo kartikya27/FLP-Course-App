@@ -50,6 +50,9 @@ export interface CodeLogin {
   mailer?: Mailer;
   // Student codes sent per hour in total, across all numbers (default 300).
   maxSendsPerHour?: number;
+  // Store review login (REVIEW_PHONE / REVIEW_OTP_CODE): this number gets no message and logs in
+  // with this fixed code. No other number can use the code.
+  review?: { phone: string; code: string };
 }
 
 const tokenResponse = z.object({
@@ -92,7 +95,8 @@ export const authRoutes: FastifyPluginAsyncZod<{
 }> = async (app, { db, demo, login, provisionAuthUser }) => {
   const otpChannels = login?.otpChannels ?? [];
   // The API handles phone login itself (demo code, or codes it sends).
-  const phoneCodes = Boolean(demo?.otpCode) || otpChannels.length > 0;
+  const phoneCodes = Boolean(demo?.otpCode) || otpChannels.length > 0 || Boolean(login?.review);
+  const isReviewPhone = (phone: string) => login?.review?.phone === phone;
   const emailCodes = Boolean(login?.mailer);
 
   async function issue(tokens: SignedTokens, profile: Profile, ttlSeconds = tokens.ttlSeconds) {
@@ -176,6 +180,10 @@ export const authRoutes: FastifyPluginAsyncZod<{
     async (request) => {
       if (!phoneCodes) throw new AppError(404, 'NOT_FOUND', 'Route not found');
       const phone = phoneFrom(request.body.phone);
+      // The store reviewer's number: nothing is sent, the fixed review code works.
+      if (isReviewPhone(phone)) {
+        return { channel: otpChannels[0]?.name ?? ('demo' as const), expiresInSeconds: CODE_TTL_SECONDS, resendInSeconds: RESEND_SECONDS };
+      }
       if (!login || otpChannels.length === 0) {
         return { channel: 'demo' as const, expiresInSeconds: CODE_TTL_SECONDS, resendInSeconds: RESEND_SECONDS };
       }
@@ -218,6 +226,9 @@ export const authRoutes: FastifyPluginAsyncZod<{
       if (!phoneCodes || !provisionAuthUser) throw new AppError(404, 'NOT_FOUND', 'Route not found');
       const phone = phoneFrom(request.body.phone);
       const code = request.body.code.trim();
+      if (login?.review && isReviewPhone(phone) && secretsMatch(code, login.review.code)) {
+        return issue(login.auth, await studentProfile(phone));
+      }
       // The beta keeps the demo code working next to real codes.
       if (demo?.otpCode && secretsMatch(code, demo.otpCode)) return issue(demo.auth, await studentProfile(phone));
       if (!login || otpChannels.length === 0) throw new AppError(401, 'INVALID_OTP', 'Wrong code. Please try again.');

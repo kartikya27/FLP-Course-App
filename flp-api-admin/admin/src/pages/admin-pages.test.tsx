@@ -166,6 +166,7 @@ describe('CourseEditorPage', () => {
     routeApi(apiFetch, {
       [`/v1/admin/courses/${course.id}`]: detail,
       '/v1/categories': [],
+      [`/v1/admin/courses/${course.id}/students`]: [],
       [`POST /v1/admin/courses/${course.id}/sections`]: { id: 'new', title: 'Bonus', sortOrder: 2 },
       [`PUT /v1/admin/courses/${course.id}/sections/order`]: { ok: true },
     })

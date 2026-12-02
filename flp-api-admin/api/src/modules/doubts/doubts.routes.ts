@@ -250,6 +250,36 @@ export const doubtsRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app, { db 
     },
   );
 
+  // The admin or the course's teacher removes a doubt (spam, a duplicate); students remove their own.
+  app.delete(
+    '/v1/doubts/:id',
+    { onRequest: app.authenticate, schema: { params: z.object({ id: z.uuid() }), response: { 200: z.object({ ok: z.literal(true) }) } } },
+    async (request) => {
+      const row = await loadDoubt(request.profile, request.params.id);
+      if (!row.isStaff && row.doubt.authorId !== request.profile.id) {
+        throw new AppError(403, 'FORBIDDEN', 'You can only delete your own doubts');
+      }
+      await db.delete(doubts).where(eq(doubts.id, row.doubt.id));
+      return { ok: true as const };
+    },
+  );
+
+  // A reply goes when its author, the course's teacher or the admin removes it.
+  app.delete(
+    '/v1/doubt-replies/:id',
+    { onRequest: app.authenticate, schema: { params: z.object({ id: z.uuid() }), response: { 200: z.object({ ok: z.literal(true) }) } } },
+    async (request) => {
+      const [found] = await db.select().from(doubtReplies).where(eq(doubtReplies.id, request.params.id));
+      if (!found) throw new AppError(404, 'REPLY_NOT_FOUND', 'This reply was not found');
+      const row = await loadDoubt(request.profile, found.doubtId);
+      if (!row.isStaff && found.authorId !== request.profile.id) {
+        throw new AppError(403, 'FORBIDDEN', 'You can only delete your own replies');
+      }
+      await db.delete(doubtReplies).where(eq(doubtReplies.id, found.id));
+      return { ok: true as const };
+    },
+  );
+
   // Doubts to answer: every course's for the admin, a teacher's own courses' for a teacher.
   app.get(
     '/v1/staff/doubts',
