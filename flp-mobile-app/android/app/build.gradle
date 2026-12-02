@@ -80,6 +80,23 @@ def enableProguardInReleaseBuilds = false
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
+/**
+ * The Google Play upload key. It never goes in this (public) repo: FLP_UPLOAD_PROPERTIES in
+ * ~/.gradle/gradle.properties points at a keystore.properties file (storeFile, keyAlias,
+ * storePassword, keyPassword) kept next to the .jks file. Without it, release builds use the
+ * debug key, which Google Play refuses.
+ */
+def uploadKey = null
+def uploadPropsPath = findProperty('FLP_UPLOAD_PROPERTIES')
+if (uploadPropsPath && new File(uploadPropsPath).exists()) {
+    def propsFile = new File(uploadPropsPath)
+    def props = new Properties()
+    propsFile.withInputStream { props.load(it) }
+    uploadKey = [props: props, file: new File(propsFile.parentFile, props.getProperty('storeFile'))]
+} else if (gradle.startParameter.taskNames.any { it.toLowerCase().contains('bundle') }) {
+    throw new GradleException('No Google Play upload key: set FLP_UPLOAD_PROPERTIES in ~/.gradle/gradle.properties')
+}
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -93,11 +110,12 @@ android {
         versionCode 5
         versionName "1.3.1"
     }
-    // Compress the native libraries inside the APK: the sideloaded download is about 10 MB
-    // smaller. Phones unpack them at install time, as they did before Android 6.
+    // Sideloaded APKs compress their native libraries: the download is about 10 MB smaller and
+    // phones unpack them at install time. Play bundles (bundleRelease) keep them uncompressed, as
+    // Google recommends: Play compresses the download itself and the app takes less room.
     packaging {
         jniLibs {
-            useLegacyPackaging = true
+            useLegacyPackaging = !gradle.startParameter.taskNames.any { it.toLowerCase().contains('bundle') }
         }
     }
     signingConfigs {
@@ -107,15 +125,22 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        if (uploadKey) {
+            release {
+                storeFile uploadKey.file
+                storePassword uploadKey.props.getProperty('storePassword')
+                keyAlias uploadKey.props.getProperty('keyAlias')
+                keyPassword uploadKey.props.getProperty('keyPassword')
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // The Google Play upload key when this computer has it, else the shared debug key.
+            signingConfig uploadKey ? signingConfigs.release : signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
