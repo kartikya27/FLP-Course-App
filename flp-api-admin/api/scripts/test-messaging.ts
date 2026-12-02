@@ -90,7 +90,7 @@ if (metaToken && metaNumber) {
   }
   try {
     const templates = await listWhatsappTemplates({ accessToken: metaToken, graphVersion: env('WHATSAPP_GRAPH_VERSION') });
-    if (templates === null) bad('templates', 'the token shows no WhatsApp Business Account');
+    if (templates === null) console.log("  - templates: this token can't list them (optional check; sending below is the real test)");
     else if (templates.length === 0) bad('templates', 'none yet');
     else {
       const wanted = env('WHATSAPP_OTP_TEMPLATE');

@@ -13,8 +13,9 @@ Phase 3 (teachers, batches, Zoom, recordings, batch chat, redesign) was built 20
 Pending on the owner's side:
 - Zoom: done 2026-11-28. S2S OAuth app "FLP Live Classes" in the FLP IT Team Zoom account (free Basic plan: 40-min meetings, no cloud recording), keys on Hostinger and in api/.env, host flpitteam@gmail.com. Still open: recordings webhook (needs Pro), local ZOOM_WEBHOOK_SECRET still an old value, Meeting SDK keys unset.
 - Hosted (Supabase) DB has migrations 0000–0008 applied (0008 = AI quizzes, applied 2026-11-30).
-- 2026-11-30: Hostinger did NOT auto-deploy pushes e47cc13/62bdff7; the owner redeployed by hand. If a push doesn't show up live within ~2 min, ask the owner to redeploy in hPanel.
-- 2026-11-30: Hostinger has WhatsApp + Zoho email settings on (options: otpChannels [whatsapp], emailLogin true) but every WhatsApp send fails (no rows in login_codes). Reason unknown until the API deploys: admin panel Settings → Login messages → Send test shows Meta/Zoho's own error.
+- Hostinger auto-deploy from GitHub is unreliable (several 2026-11-30 pushes never went live until the owner pressed Redeploy). GET /health returns `release` (api/src/release.ts): bump it with each change and check it to know what's live.
+- 2026-11-30: Zoho email works (account on cpaas.zoho.in, domain flpflow.in, sender no-reply@flpflow.in). The bug was the key pasted with its "Zoho-enczapikey " prefix; the code now strips it. WhatsApp still fails: Meta #132001, template flp_login_code not found in `en`. Release .6 makes the admin test list the account's real templates.
+- Hostinger env issues seen 2026-11-30: AUTH_TOKEN_SECRET was a guessable digit string (told owner to replace; forged login tokens possible), ANTHROPIC_API_KEY held an NVIDIA "nvapi-" key (AI quizzes won't work until a real Anthropic key is set).
 - App 1.3 (build 4) APKs built 2026-11-30 in builds/ (FLP-1.3-live-api*.apk); no demo/test notes on login screens.
 - Bunny Stream library has token auth OFF and blocks requests without an allowed Referer. Local `.env` sets BUNNY_STREAM_REFERER=https://iframe.mediadelivery.net/ as a stopgap; better is token auth ON in Bunny.
 - Razorpay test keys are in local api/.env only; .env.hostinger has them commented.
