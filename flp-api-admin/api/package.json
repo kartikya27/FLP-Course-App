@@ -14,7 +14,8 @@
     "db:migrate": "drizzle-kit migrate",
     "seed:admin": "tsx --env-file-if-exists=.env scripts/seed-admin.ts",
     "seed:demo": "tsx --env-file-if-exists=.env scripts/seed-demo.ts",
-    "seed:admin:hosted": "tsx --env-file=.env.hostinger scripts/seed-admin.ts"
+    "seed:admin:hosted": "tsx --env-file=.env.hostinger scripts/seed-admin.ts",
+    "test:messaging": "tsx --env-file-if-exists=.env.messaging scripts/test-messaging.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
