@@ -150,6 +150,7 @@ describe('BatchDetailPage classes', () => {
         startsOn: '2026-11-20',
         endsOn: null,
         capacity: 8,
+        branchId: null,
         status: 'completed',
       }),
     )
@@ -192,13 +193,13 @@ describe('StudentDetailPage batches and name', () => {
     routeApi(apiFetch, { ...routes, [`PATCH /v1/admin/students/${studentId}`]: { ...student, fullName: 'Asha Sharma' } })
     renderPage(<StudentDetailPage />, { path: '/students/:id', at: `/students/${studentId}` })
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Edit name' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit details' }))
     const dialog = await screen.findByRole('dialog')
     await userEvent.clear(within(dialog).getByLabelText('Full name'))
     await userEvent.type(within(dialog).getByLabelText('Full name'), 'Asha Sharma')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
 
-    await waitFor(() => expect(bodyOf(apiFetch, 'PATCH', `/v1/admin/students/${studentId}`)).toEqual({ fullName: 'Asha Sharma' }))
+    await waitFor(() => expect(bodyOf(apiFetch, 'PATCH', `/v1/admin/students/${studentId}`)).toEqual({ fullName: 'Asha Sharma', branchId: null }))
   })
 })
 

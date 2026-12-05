@@ -10,6 +10,7 @@ import { QuizReportPage } from '@/pages/QuizReportPage'
 import { QuizReportsPage } from '@/pages/QuizReportsPage'
 import { QuizzesPage } from '@/pages/QuizzesPage'
 import { BatchesPage } from '@/pages/BatchesPage'
+import { BranchesPage } from '@/pages/BranchesPage'
 import { CategoriesPage } from '@/pages/CategoriesPage'
 import { CourseEditorPage } from '@/pages/CourseEditorPage'
 import { CoursesPage } from '@/pages/CoursesPage'
@@ -56,6 +57,7 @@ export const appRoutes: RouteObject[] = [
               { path: 'categories', element: <CategoriesPage /> },
               { path: 'notifications', element: <NotificationsPage /> },
               { path: 'teachers', element: <TeachersPage /> },
+              { path: 'branches', element: <BranchesPage /> },
               { path: 'students', element: <StudentsPage /> },
               { path: 'students/:id', element: <StudentDetailPage /> },
               { path: 'orders', element: <OrdersPage /> },

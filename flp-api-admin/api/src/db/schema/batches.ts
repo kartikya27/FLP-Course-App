@@ -12,6 +12,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
+import { branches } from './branches.js';
 import { courses } from './catalog.js';
 import { profiles } from './profiles.js';
 import { teachers } from './teachers.js';
@@ -33,6 +34,7 @@ export const batches = pgTable(
     endsOn: date('ends_on'),
     capacity: integer('capacity'),
     status: batchStatus('status').notNull().default('active'),
+    branchId: uuid('branch_id').references(() => branches.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -40,6 +42,7 @@ export const batches = pgTable(
     check('batches_capacity_check', sql`${t.capacity} is null or ${t.capacity} > 0`),
     check('batches_dates_check', sql`${t.endsOn} is null or ${t.endsOn} >= ${t.startsOn}`),
     index('batches_teacher_idx').on(t.teacherId),
+    index('batches_branch_idx').on(t.branchId),
   ],
 ).enableRLS();
 

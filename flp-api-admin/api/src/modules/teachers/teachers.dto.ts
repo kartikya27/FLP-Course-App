@@ -11,6 +11,7 @@ export const teacherSchema = z.object({
   photoUrl: z.string().nullable(),
   zoomUser: z.string().nullable(),
   status: z.enum(['active', 'inactive']),
+  branchId: z.uuid().nullable(),
   hasLogin: z.boolean(),
   createdAt: z.date(),
 });
@@ -26,6 +27,7 @@ export function toTeacherDto(t: Teacher) {
     photoUrl: t.photoUrl,
     zoomUser: t.zoomUser,
     status: t.status,
+    branchId: t.branchId,
     hasLogin: Boolean(t.profileId),
     createdAt: t.createdAt,
   };

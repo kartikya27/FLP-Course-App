@@ -23,6 +23,7 @@ import { ConfirmButton } from '@/components/ConfirmButton'
 import { DeleteButton } from '@/components/DeleteButton'
 import { Field } from '@/components/Field'
 import { ModeToggle } from '@/components/ModeToggle'
+import { useBranchNames } from '@/lib/branch-filter'
 import { PageHeader } from '@/components/PageHeader'
 import { ErrorState, LoadingRows } from '@/components/States'
 import { StatusBadge } from '@/components/StatusBadge'
@@ -346,10 +347,13 @@ function ClassesTab({ detail, isAdmin }: { detail: BatchDetail; isAdmin: boolean
   )
 }
 
-function AddStudent({ batchId, memberIds }: { batchId: string; memberIds: Set<string> }) {
+function AddStudent({ batchId, branchId, memberIds }: { batchId: string; branchId: string | null; memberIds: Set<string> }) {
   const [search, setSearch] = useState('')
   const [mode, setMode] = useState<AttendanceMode>('online')
-  const students = useStudents(search.trim())
+  // A branch's batch looks for that branch's students first.
+  const [anyBranch, setAnyBranch] = useState(false)
+  const branchName = useBranchNames()
+  const students = useStudents(search.trim(), branchId && !anyBranch ? branchId : '')
   const add = useAddBatchMember(batchId)
   const found = (students.data?.items ?? []).filter((s) => !memberIds.has(s.id)).slice(0, 6)
 
@@ -359,6 +363,12 @@ function AddStudent({ batchId, memberIds }: { batchId: string; memberIds: Set<st
         Add a student
       </Label>
       <Input id="member-search" placeholder="Search by name or mobile number" value={search} onChange={(e) => setSearch(e.target.value)} />
+      {branchId ? (
+        <label className="text-muted-foreground mt-2 flex items-center gap-2 text-xs">
+          <input type="checkbox" checked={anyBranch} onChange={(e) => setAnyBranch(e.target.checked)} />
+          Include students from other branches (this batch is in {branchName(branchId)})
+        </label>
+      ) : null}
       <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
         <span className="text-muted-foreground">Add as</span>
         <ModeToggle label="How the new student attends" value={mode} onChange={setMode} />
@@ -482,7 +492,7 @@ function StudentsTab({ detail, isAdmin }: { detail: BatchDetail; isAdmin: boolea
         detail.batch.capacity && detail.members.length >= detail.batch.capacity ? (
           <p className="text-muted-foreground text-sm">The batch is full ({detail.batch.capacity} seats).</p>
         ) : (
-          <AddStudent batchId={detail.batch.id} memberIds={memberIds} />
+          <AddStudent batchId={detail.batch.id} branchId={detail.batch.branchId} memberIds={memberIds} />
         )
       ) : null}
     </div>
@@ -565,12 +575,14 @@ export function BatchDetailPage() {
   const { id = '' } = useParams()
   const { status } = useAuth()
   const detail = useStaffBatch(id)
+  const branchName = useBranchNames()
   const [editing, setEditing] = useState(false)
 
   if (detail.isPending) return <LoadingRows rows={6} />
   if (detail.isError) return <ErrorState error={detail.error} onRetry={() => detail.refetch()} />
   const { batch, members } = detail.data
   const facts = [
+    ...(status === 'admin' ? [['Branch', branchName(batch.branchId) ?? 'None']] : []),
     ['Course', batch.course?.title ?? 'None'],
     ['Teacher', batch.teacher.fullName],
     ['Students', batch.capacity ? `${members.length} of ${batch.capacity}` : String(members.length)],

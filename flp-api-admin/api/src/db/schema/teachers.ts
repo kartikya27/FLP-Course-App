@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { branches } from './branches.js';
 import { profiles } from './profiles.js';
 
 export const teacherStatus = pgEnum('teacher_status', ['active', 'inactive']);
@@ -21,6 +22,7 @@ export const teachers = pgTable(
     // Zoom user (email or id) that hosts this teacher's meetings; null uses the account default.
     zoomUser: text('zoom_user'),
     status: teacherStatus('status').notNull().default('active'),
+    branchId: uuid('branch_id').references(() => branches.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

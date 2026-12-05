@@ -1,10 +1,11 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
 import { batchMembers, batches, courses, liveClasses, profiles, teachers, type Batch } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
 import { recordAudit } from '../admin/audit.js';
+import { assertBranch } from '../branches/branches.admin.routes.js';
 import { assignableTeacher } from '../teachers/teachers.repo.js';
 import { findBatch } from './batches.repo.js';
 
@@ -19,6 +20,7 @@ const fields = {
   startsOn: isoDate,
   endsOn: isoDate.nullable(),
   capacity: z.number().int().min(1).max(500).nullable(),
+  branchId: z.uuid().nullable(),
 };
 
 export const batchListItemSchema = z.object({
@@ -31,6 +33,7 @@ export const batchListItemSchema = z.object({
   endsOn: z.string().nullable(),
   capacity: z.number().int().nullable(),
   status: z.enum(['active', 'completed', 'archived']),
+  branchId: z.uuid().nullable(),
   memberCount: z.number().int(),
   nextClassAt: z.date().nullable(),
 });
@@ -66,6 +69,7 @@ export function toBatchListItem(r: Awaited<ReturnType<ReturnType<typeof batchRow
     endsOn: b.endsOn,
     capacity: b.capacity,
     status: b.status,
+    branchId: b.branchId,
     memberCount: r.memberCount,
     nextClassAt: r.nextClassAt ? new Date(r.nextClassAt) : null,
   };
@@ -90,13 +94,22 @@ export const batchesAdminRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app,
     {
       ...admin,
       schema: {
-        querystring: z.object({ status: z.enum(['active', 'completed', 'archived']).optional() }),
+        querystring: z.object({
+          status: z.enum(['active', 'completed', 'archived']).optional(),
+          branchId: z.union([z.uuid(), z.literal('none')]).optional(),
+        }),
         response: { 200: z.array(batchListItemSchema) },
       },
     },
     async (request) => {
+      const { status, branchId } = request.query;
       const found = await batchRows(db)
-        .where(request.query.status ? eq(batches.status, request.query.status) : undefined)
+        .where(
+          and(
+            status ? eq(batches.status, status) : undefined,
+            branchId ? (branchId === 'none' ? isNull(batches.branchId) : eq(batches.branchId, branchId)) : undefined,
+          ),
+        )
         .orderBy(asc(batches.status), asc(batches.startsOn), asc(batches.name));
       return found.map(toBatchListItem);
     },
@@ -113,6 +126,7 @@ export const batchesAdminRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app,
           courseId: fields.courseId.optional(),
           endsOn: fields.endsOn.optional(),
           capacity: fields.capacity.optional(),
+          branchId: fields.branchId.optional(),
         }),
         response: { 201: batchListItemSchema },
       },
@@ -121,10 +135,11 @@ export const batchesAdminRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app,
       const b = request.body;
       await assertCourse(db, b.courseId);
       await assignableTeacher(db, b.teacherId);
+      await assertBranch(db, b.branchId);
       if (b.endsOn && b.endsOn < b.startsOn) throw new AppError(400, 'VALIDATION_ERROR', 'The end date is before the start date');
       const [created] = await db
         .insert(batches)
-        .values({ ...b, courseId: b.courseId ?? null, endsOn: b.endsOn ?? null, capacity: b.capacity ?? null })
+        .values({ ...b, courseId: b.courseId ?? null, endsOn: b.endsOn ?? null, capacity: b.capacity ?? null, branchId: b.branchId ?? null })
         .returning();
       await recordAudit(db, { adminId: request.profile.id, action: 'batch.create', entityType: 'batch', entityId: created!.id, details: { name: b.name } });
       return reply.status(201).send(await load(created!.id));
@@ -146,6 +161,7 @@ export const batchesAdminRoutes: FastifyPluginAsyncZod<{ db: Db }> = async (app,
       const b = request.body;
       await assertCourse(db, b.courseId);
       if (b.teacherId) await assignableTeacher(db, b.teacherId);
+      await assertBranch(db, b.branchId);
       const startsOn = b.startsOn ?? current.startsOn;
       const endsOn = b.endsOn !== undefined ? b.endsOn : current.endsOn;
       if (endsOn && endsOn < startsOn) throw new AppError(400, 'VALIDATION_ERROR', 'The end date is before the start date');

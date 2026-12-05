@@ -5,6 +5,8 @@ import { toast } from 'sonner'
 import { useAdminCourses, useSaveBatch, useStaffBatches } from '@/api/hooks'
 import type { Batch, BatchStatus } from '@/api/types'
 import { useAuth } from '@/auth/AuthProvider'
+import { BranchFilter, BranchSelect } from '@/components/BranchSelect'
+import { inBranch, useBranchFilter, useBranchNames } from '@/lib/branch-filter'
 import { DeleteButton } from '@/components/DeleteButton'
 import { Field, NativeSelect } from '@/components/Field'
 import { PageHeader } from '@/components/PageHeader'
@@ -25,7 +27,7 @@ const statusLabels: Record<BatchStatus, string> = {
 }
 
 // A new batch, or (with `batch`) changes to an existing one.
-export function BatchForm({ batch, onDone }: { batch?: Batch; onDone: () => void }) {
+export function BatchForm({ batch, defaultBranch = '', onDone }: { batch?: Batch; defaultBranch?: string; onDone: () => void }) {
   const navigate = useNavigate()
   const courses = useAdminCourses()
   const save = useSaveBatch()
@@ -37,6 +39,7 @@ export function BatchForm({ batch, onDone }: { batch?: Batch; onDone: () => void
     endsOn: batch?.endsOn ?? '',
     capacity: batch ? (batch.capacity === null ? '' : String(batch.capacity)) : '5',
     status: batch?.status ?? ('active' as BatchStatus),
+    branchId: batch ? (batch.branchId ?? '') : defaultBranch === 'none' ? '' : defaultBranch,
   })
   const [error, setError] = useState<string | null>(null)
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [key]: e.target.value }))
@@ -59,6 +62,7 @@ export function BatchForm({ batch, onDone }: { batch?: Batch; onDone: () => void
       startsOn: form.startsOn,
       endsOn: form.endsOn || null,
       capacity,
+      branchId: form.branchId || null,
     }
     save.mutate(
       batch ? { id: batch.id, body: { ...body, status: form.status } } : { body: { ...body, description: '' } },
@@ -87,6 +91,9 @@ export function BatchForm({ batch, onDone }: { batch?: Batch; onDone: () => void
         <Input id="batch-name" value={form.name} onChange={set('name')} placeholder="Home Business — Evening Batch" maxLength={100} />
       </Field>
       <div className="grid grid-cols-2 gap-4">
+        <Field id="batch-branch" label="Branch">
+          <BranchSelect id="batch-branch" value={form.branchId} onChange={set('branchId')} />
+        </Field>
         <Field id="batch-teacher" label="Teacher">
           <TeacherSelect id="batch-teacher" value={form.teacherId} onChange={set('teacherId')} />
         </Field>
@@ -136,6 +143,10 @@ export function BatchesPage() {
   const isAdmin = status === 'admin'
   const batches = useStaffBatches()
   const [open, setOpen] = useState(false)
+  const [branch, setBranch] = useBranchFilter()
+  const branchName = useBranchNames()
+  // Teachers see their own batches; only the admin filters by branch.
+  const shown = (batches.data ?? []).filter((b) => !isAdmin || inBranch(branch, b.branchId))
 
   return (
     <>
@@ -150,10 +161,17 @@ export function BatchesPage() {
           ) : null
         }
       />
+      {isAdmin ? (
+        <div className="mb-4">
+          <BranchFilter value={branch} onChange={setBranch} />
+        </div>
+      ) : null}
       {batches.isPending ? (
         <LoadingRows />
       ) : batches.isError ? (
         <ErrorState error={batches.error} onRetry={() => batches.refetch()} />
+      ) : batches.data.length > 0 && shown.length === 0 ? (
+        <EmptyState icon={MessagesSquare} title="No batches in this branch" message="Pick another branch, or create a batch here." />
       ) : batches.data.length === 0 ? (
         <EmptyState
           icon={MessagesSquare}
@@ -166,6 +184,7 @@ export function BatchesPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Batch</TableHead>
+                {isAdmin ? <TableHead>Branch</TableHead> : null}
                 <TableHead>Teacher</TableHead>
                 <TableHead className="text-right">Students</TableHead>
                 <TableHead>Next class</TableHead>
@@ -175,7 +194,7 @@ export function BatchesPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {batches.data.map((b) => (
+              {shown.map((b) => (
                 <TableRow key={b.id}>
                   <TableCell>
                     <Link to={`/batches/${b.id}`} className="text-primary font-medium hover:underline">
@@ -183,6 +202,7 @@ export function BatchesPage() {
                     </Link>
                     <p className="text-muted-foreground text-xs">{b.course?.title ?? 'No course'}, from {formatIstDate(b.startsOn)}</p>
                   </TableCell>
+                  {isAdmin ? <TableCell className="text-sm">{branchName(b.branchId) ?? <span className="text-muted-foreground">—</span>}</TableCell> : null}
                   <TableCell className="text-sm">{b.teacher.fullName}</TableCell>
                   <TableCell className="text-right">
                     {b.memberCount}
@@ -213,7 +233,7 @@ export function BatchesPage() {
         </div>
       )}
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-lg">{open ? <BatchForm onDone={() => setOpen(false)} /> : null}</DialogContent>
+        <DialogContent className="sm:max-w-lg">{open ? <BatchForm defaultBranch={branch} onDone={() => setOpen(false)} /> : null}</DialogContent>
       </Dialog>
     </>
   )

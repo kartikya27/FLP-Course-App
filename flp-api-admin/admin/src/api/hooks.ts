@@ -14,6 +14,7 @@ import type {
   Batch,
   BatchDetail,
   BatchStatus,
+  Branch,
   ChatMessage,
   ClassRecording,
   StaffMe,
@@ -48,7 +49,8 @@ export const keys = {
   courses: ['admin-courses'] as const,
   course: (id: string) => ['admin-course', id] as const,
   live: (scope?: 'upcoming' | 'past' | 'all') => ['admin-live', scope ?? 'default'] as const,
-  students: (search: string) => ['admin-students', search] as const,
+  students: (search: string, branchId = '') => ['admin-students', search, branchId] as const,
+  branches: ['branches'] as const,
   student: (id: string) => ['admin-student', id] as const,
   courseStudents: (courseId: string) => ['course-students', courseId] as const,
   orders: (status?: OrderStatus) => ['admin-orders', status ?? 'all'] as const,
@@ -275,12 +277,14 @@ export const useEditClass = () =>
 export const useCancelClass = () =>
   useLiveMutation((id: string) => apiFetch<AdminLiveClass>(`/v1/staff/live-classes/${id}/cancel`, { method: 'POST' }))
 
-export function useStudents(search: string) {
+// branchId: a branch's id, 'none' for students without one, or '' for everyone.
+export function useStudents(search: string, branchId = '') {
   return useQuery({
-    queryKey: keys.students(search),
+    queryKey: keys.students(search, branchId),
     queryFn: () => {
       const params = new URLSearchParams({ page: '1' })
       if (search) params.set('search', search)
+      if (branchId) params.set('branchId', branchId)
       return apiFetch<{ items: AdminStudent[]; total: number }>(`/v1/admin/students?${params.toString()}`)
     },
   })
@@ -289,7 +293,7 @@ export function useStudents(search: string) {
 export function useAddStudent() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (body: { phone: string; fullName: string; email: string | null }) =>
+    mutationFn: (body: { phone: string; fullName: string; email: string | null; branchId: string | null }) =>
       apiFetch<AdminStudent>('/v1/admin/students', json('POST', body)),
     onSuccess: () => client.invalidateQueries({ queryKey: ['admin-students'] }),
   })
@@ -318,7 +322,7 @@ function useStudentMutation<V>(studentId: string, request: (vars: V) => Promise<
 }
 
 export const useUpdateStudent = (studentId: string) =>
-  useStudentMutation(studentId, (body: { status?: 'active' | 'blocked'; fullName?: string }) =>
+  useStudentMutation(studentId, (body: { status?: 'active' | 'blocked'; fullName?: string; branchId?: string | null }) =>
     apiFetch<AdminStudent>(`/v1/admin/students/${studentId}`, json('PATCH', body)),
   )
 
@@ -436,6 +440,7 @@ export interface TeacherInput {
   bio: string
   photoUrl: string | null
   zoomUser: string | null
+  branchId: string | null
   status?: 'active' | 'inactive'
 }
 
@@ -476,6 +481,7 @@ export interface BatchInput {
   startsOn: string
   endsOn: string | null
   capacity: number | null
+  branchId: string | null
   status?: BatchStatus
 }
 
@@ -762,3 +768,28 @@ export function useReviewQuizReport(id: string) {
     },
   })
 }
+
+// --- Branches (admin) ---
+
+export function useBranches(enabled = true) {
+  return useQuery({ queryKey: keys.branches, queryFn: () => apiFetch<Branch[]>('/v1/admin/branches'), enabled })
+}
+
+function useBranchMutation<V>(request: (vars: V) => Promise<unknown>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: request,
+    onSuccess: () => {
+      for (const key of [keys.branches, ['admin-students'], ['admin-student'], keys.teachers, keys.adminBatches, keys.staffBatches]) {
+        client.invalidateQueries({ queryKey: key })
+      }
+    },
+  })
+}
+
+export const useSaveBranch = () =>
+  useBranchMutation(({ id, body }: { id?: string; body: { name: string; address: string } }) =>
+    id ? apiFetch<Branch>(`/v1/admin/branches/${id}`, json('PATCH', body)) : apiFetch<Branch>('/v1/admin/branches', json('POST', body)),
+  )
+
+export const useDeleteBranch = () => useBranchMutation((id: string) => apiFetch(`/v1/admin/branches/${id}`, { method: 'DELETE' }))

@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, like, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, ilike, isNull, like, or, sql, type SQL } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
@@ -8,6 +8,7 @@ import { normalizeIndianPhone } from '../../lib/phone.js';
 import { activeCourseEnrollment, hasLiveClassAccess } from '../access/access.repo.js';
 import type { ProvisionAuthUser } from '../auth/demo-auth.js';
 import { ensureProfile, updateProfile } from '../profiles/profiles.repo.js';
+import { assertBranch } from '../branches/branches.admin.routes.js';
 import { recordAudit } from './audit.js';
 import { adminOrderRows, adminOrderSchema, toAdminOrder } from './orders.admin.js';
 
@@ -20,6 +21,7 @@ const studentSchema = z.object({
   phone: z.string().nullable(),
   email: z.string().nullable(),
   status: z.enum(['active', 'blocked']),
+  branchId: z.uuid().nullable(),
   createdAt: z.date(),
   enrollmentCount: z.number().int(),
 });
@@ -72,6 +74,7 @@ function toStudent(r: { profile: typeof profiles.$inferSelect; enrollmentCount: 
     phone: p.phone,
     email: p.email,
     status: p.status,
+    branchId: p.branchId,
     createdAt: p.createdAt,
     enrollmentCount: r.enrollmentCount,
   };
@@ -115,6 +118,8 @@ export const adminStudentsRoutes: FastifyPluginAsyncZod<{ db: Db; provisionAuthU
       schema: {
         querystring: z.object({
           search: z.string().trim().max(100).optional(),
+          // A branch's students, or 'none' for students not yet given a branch.
+          branchId: z.union([z.uuid(), z.literal('none')]).optional(),
           page: z.coerce.number().int().min(1).max(1000).default(1),
         }),
         response: {
@@ -123,8 +128,9 @@ export const adminStudentsRoutes: FastifyPluginAsyncZod<{ db: Db; provisionAuthU
       },
     },
     async (request) => {
-      const { search, page } = request.query;
+      const { search, page, branchId } = request.query;
       const conditions: SQL[] = [eq(profiles.role, 'student')];
+      if (branchId) conditions.push(branchId === 'none' ? isNull(profiles.branchId) : eq(profiles.branchId, branchId));
       if (search) {
         const digits = search.replace(/\D/g, '');
         const matches: SQL[] = [ilike(profiles.fullName, `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`)];
@@ -153,6 +159,7 @@ export const adminStudentsRoutes: FastifyPluginAsyncZod<{ db: Db; provisionAuthU
           phone: z.string().max(20),
           fullName: z.string().trim().min(2, 'Enter the full name').max(80),
           email: z.email().nullable().optional(),
+          branchId: z.uuid().nullable().optional(),
         }),
         response: { 201: studentSchema },
       },
@@ -162,12 +169,16 @@ export const adminStudentsRoutes: FastifyPluginAsyncZod<{ db: Db; provisionAuthU
       if (!phone) throw new AppError(400, 'VALIDATION_ERROR', 'Enter a valid 10-digit mobile number');
       const [existing] = await db.select({ id: profiles.id }).from(profiles).where(eq(profiles.phone, phone));
       if (existing) throw new AppError(409, 'STUDENT_EXISTS', 'A student with this number already exists');
+      await assertBranch(db, request.body.branchId);
       if (!provisionAuthUser) {
         throw new AppError(503, 'ACCOUNTS_NOT_CONFIGURED', 'Adding students needs the Supabase service-role key');
       }
       const studentId = await provisionAuthUser({ phone });
       await ensureProfile(db, { id: studentId, phone, email: request.body.email ?? null });
       await updateProfile(db, studentId, { fullName: request.body.fullName });
+      if (request.body.branchId) {
+        await db.update(profiles).set({ branchId: request.body.branchId }).where(eq(profiles.id, studentId));
+      }
       await recordAudit(db, {
         adminId: request.profile.id,
         action: 'student.create',
@@ -222,12 +233,14 @@ export const adminStudentsRoutes: FastifyPluginAsyncZod<{ db: Db; provisionAuthU
         body: z.object({
           status: z.enum(['active', 'blocked']).optional(),
           fullName: z.string().trim().min(2).max(80).optional(),
+          branchId: z.uuid().nullable().optional(),
         }),
         response: { 200: studentSchema },
       },
     },
     async (request) => {
       const student = await loadStudent(db, request.params.id);
+      await assertBranch(db, request.body.branchId);
       await db
         .update(profiles)
         .set({ ...request.body, updatedAt: sql`now()` })

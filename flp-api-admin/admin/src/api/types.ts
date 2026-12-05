@@ -97,6 +97,7 @@ export interface AdminStudent {
   phone: string | null
   email: string | null
   status: 'active' | 'blocked'
+  branchId: string | null
   createdAt: string
   enrollmentCount: number
 }
@@ -194,6 +195,7 @@ export interface Teacher {
   photoUrl: string | null
   zoomUser: string | null
   status: 'active' | 'inactive'
+  branchId: string | null
   hasLogin: boolean
   createdAt: string
 }
@@ -221,6 +223,7 @@ export interface Batch {
   endsOn: string | null
   capacity: number | null
   status: BatchStatus
+  branchId: string | null
   memberCount: number
   nextClassAt: string | null
   unreadCount?: number
@@ -386,4 +389,15 @@ export interface QuizReport extends QuizReportSummary {
 export interface QuizReportList {
   counts: { needsReview: number; unreviewed: number }
   items: QuizReportSummary[]
+}
+
+// One of FLP's centres. Students, teachers and batches belong to one; courses are global.
+export interface Branch {
+  id: string
+  name: string
+  address: string
+  studentCount: number
+  teacherCount: number
+  batchCount: number
+  createdAt: string
 }

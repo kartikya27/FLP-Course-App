@@ -43,6 +43,7 @@ import { razorpayWebhookRoutes } from './modules/orders/webhook.routes.js';
 import { meRoutes } from './modules/me/me.routes.js';
 import { staffRoutes } from './modules/staff/staff.routes.js';
 import { batchesAdminRoutes } from './modules/batches/batches.admin.routes.js';
+import { branchesAdminRoutes } from './modules/branches/branches.admin.routes.js';
 import { batchesStaffRoutes } from './modules/batches/batches.staff.routes.js';
 import { batchesStudentRoutes } from './modules/batches/batches.student.routes.js';
 import { teachersAdminRoutes } from './modules/teachers/teachers.admin.routes.js';
@@ -170,6 +171,7 @@ export async function buildApp(opts: BuildAppOptions) {
   await app.register(recordingsRoutes, { db: opts.db, playback: opts.playback });
   await app.register(zoomWebhookRoutes, { db: opts.db, secret: opts.zoomWebhookSecret });
   await app.register(batchesAdminRoutes, { db: opts.db });
+  await app.register(branchesAdminRoutes, { db: opts.db });
   await app.register(batchesStaffRoutes, { db: opts.db, zoomApi: opts.zoomApi });
   await app.register(batchesStudentRoutes, { db: opts.db });
   await app.register(attendanceRoutes, { db: opts.db });

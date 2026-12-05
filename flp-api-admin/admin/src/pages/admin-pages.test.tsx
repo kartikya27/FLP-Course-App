@@ -86,7 +86,7 @@ describe('StudentsPage', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add student' }))
 
     await waitFor(() =>
-      expect(bodyOf(apiFetch, 'POST', '/v1/admin/students')).toEqual({ phone: '9123456780', fullName: 'Ravi Kumar', email: null }),
+      expect(bodyOf(apiFetch, 'POST', '/v1/admin/students')).toEqual({ phone: '9123456780', fullName: 'Ravi Kumar', email: null, branchId: null }),
     )
   })
 

@@ -15,6 +15,8 @@ import type { AdminEnrollment, AdminOrder, AdminStudent, StudentBatch } from '@/
 import { ConfirmButton } from '@/components/ConfirmButton'
 import { DeleteButton } from '@/components/DeleteButton'
 import { Field, NativeSelect } from '@/components/Field'
+import { BranchSelect } from '@/components/BranchSelect'
+import { useBranchNames } from '@/lib/branch-filter'
 import { PageHeader } from '@/components/PageHeader'
 import { ErrorState, LoadingRows } from '@/components/States'
 import { errorMessage } from '@/lib/error-message'
@@ -268,16 +270,17 @@ function EditName({ student }: { student: AdminStudent }) {
   const update = useUpdateStudent(student.id)
   const [open, setOpen] = useState(false)
   const [name, setName] = useState(student.fullName ?? '')
+  const [branchId, setBranchId] = useState(student.branchId ?? '')
   const [error, setError] = useState<string | null>(null)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (name.trim().length < 2) return setError('Enter the student’s name')
     update.mutate(
-      { fullName: name.trim() },
+      { fullName: name.trim(), branchId: branchId || null },
       {
         onSuccess: () => {
-          toast.success('Name saved')
+          toast.success('Details saved')
           setOpen(false)
         },
         onError: (err) => setError(errorMessage(err)),
@@ -291,21 +294,25 @@ function EditName({ student }: { student: AdminStudent }) {
         variant="outline"
         onClick={() => {
           setName(student.fullName ?? '')
+          setBranchId(student.branchId ?? '')
           setError(null)
           setOpen(true)
         }}
       >
-        <Pencil className="size-4" /> Edit name
+        <Pencil className="size-4" /> Edit details
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <form onSubmit={submit} className="space-y-4">
             <DialogHeader>
-              <DialogTitle>Edit name</DialogTitle>
-              <DialogDescription>The name shown in the app and to the student’s teachers.</DialogDescription>
+              <DialogTitle>Edit details</DialogTitle>
+              <DialogDescription>The name shown in the app and to the student’s teachers, and the branch they study at.</DialogDescription>
             </DialogHeader>
             <Field id="student-name" label="Full name">
               <Input id="student-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
+            </Field>
+            <Field id="student-branch" label="Branch">
+              <BranchSelect id="student-branch" value={branchId} onChange={(e) => setBranchId(e.target.value)} />
             </Field>
             {error ? <p className="text-destructive text-sm">{error}</p> : null}
             <DialogFooter>
@@ -349,6 +356,7 @@ function StatusAction({ student }: { student: AdminStudent }) {
 export function StudentDetailPage() {
   const { id = '' } = useParams()
   const detail = useStudent(id)
+  const branchName = useBranchNames()
 
   if (detail.isPending) return <LoadingRows rows={6} />
   if (detail.isError) return <ErrorState error={detail.error} onRetry={() => detail.refetch()} />
@@ -361,7 +369,12 @@ export function StudentDetailPage() {
       </Link>
       <PageHeader
         title={student.fullName || formatPhone(student.phone) || 'Student'}
-        description={[formatPhone(student.phone), student.email, `Joined ${formatIstDate(student.createdAt)}`]
+        description={[
+          formatPhone(student.phone),
+          student.email,
+          student.branchId ? `${branchName(student.branchId)} branch` : null,
+          `Joined ${formatIstDate(student.createdAt)}`,
+        ]
           .filter(Boolean)
           .join(' · ')}
         actions={

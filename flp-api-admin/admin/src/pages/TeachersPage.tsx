@@ -3,6 +3,8 @@ import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { useSaveTeacher, useTeachers } from '@/api/hooks'
 import type { TeacherRow } from '@/api/types'
+import { BranchFilter, BranchSelect } from '@/components/BranchSelect'
+import { inBranch, useBranchFilter, useBranchNames } from '@/lib/branch-filter'
 import { DeleteButton } from '@/components/DeleteButton'
 import { Field } from '@/components/Field'
 import { PageHeader } from '@/components/PageHeader'
@@ -18,7 +20,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { errorMessage } from '@/lib/error-message'
 import { formatPhone } from '@/lib/format'
 
-function TeacherForm({ teacher, onDone }: { teacher: TeacherRow | null; onDone: () => void }) {
+function TeacherForm({ teacher, defaultBranch, onDone }: { teacher: TeacherRow | null; defaultBranch: string; onDone: () => void }) {
   const save = useSaveTeacher()
   const [form, setForm] = useState({
     fullName: teacher?.fullName ?? '',
@@ -28,6 +30,7 @@ function TeacherForm({ teacher, onDone }: { teacher: TeacherRow | null; onDone: 
     bio: teacher?.bio ?? '',
     zoomUser: teacher?.zoomUser ?? '',
     active: teacher ? teacher.status === 'active' : true,
+    branchId: teacher ? (teacher.branchId ?? '') : defaultBranch === 'none' ? '' : defaultBranch,
   })
   const [error, setError] = useState<string | null>(null)
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [key]: e.target.value }))
@@ -46,6 +49,7 @@ function TeacherForm({ teacher, onDone }: { teacher: TeacherRow | null; onDone: 
           headline: form.headline.trim(),
           bio: form.bio.trim(),
           zoomUser: form.zoomUser.trim() || null,
+          branchId: form.branchId || null,
           ...(teacher ? { status: form.active ? 'active' : 'inactive' } : {}),
         },
       },
@@ -76,6 +80,9 @@ function TeacherForm({ teacher, onDone }: { teacher: TeacherRow | null; onDone: 
           <Input id="teacher-phone" inputMode="tel" value={form.phone} onChange={set('phone')} />
         </Field>
       </div>
+      <Field id="teacher-branch" label="Branch" hint="Teachers can still teach courses sold in every branch.">
+        <BranchSelect id="teacher-branch" value={form.branchId} onChange={set('branchId')} />
+      </Field>
       <Field id="teacher-headline" label="Headline" hint="Shown to students, e.g. Business coach, 12 years teaching">
         <Input id="teacher-headline" value={form.headline} onChange={set('headline')} maxLength={120} />
       </Field>
@@ -103,6 +110,9 @@ function TeacherForm({ teacher, onDone }: { teacher: TeacherRow | null; onDone: 
 
 export function TeachersPage() {
   const teachers = useTeachers()
+  const [branch, setBranch] = useBranchFilter()
+  const branchName = useBranchNames()
+  const shown = (teachers.data ?? []).filter((t) => inBranch(branch, t.branchId))
   const [editing, setEditing] = useState<TeacherRow | null>(null)
   const [open, setOpen] = useState(false)
   const openFor = (t: TeacherRow | null) => {
@@ -121,10 +131,15 @@ export function TeachersPage() {
           </Button>
         }
       />
+      <div className="mb-4">
+        <BranchFilter value={branch} onChange={setBranch} />
+      </div>
       {teachers.isPending ? (
         <LoadingRows />
       ) : teachers.isError ? (
         <ErrorState error={teachers.error} onRetry={() => teachers.refetch()} />
+      ) : teachers.data.length > 0 && shown.length === 0 ? (
+        <EmptyState icon={GraduationCap} title="No teachers in this branch" message="Pick another branch, or give a teacher this branch." />
       ) : teachers.data.length === 0 ? (
         <EmptyState icon={GraduationCap} title="No teachers yet" message="Add your first teacher to give them courses and batches." />
       ) : (
@@ -133,6 +148,7 @@ export function TeachersPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Teacher</TableHead>
+                <TableHead>Branch</TableHead>
                 <TableHead>Login</TableHead>
                 <TableHead>Mobile</TableHead>
                 <TableHead className="text-right">Courses</TableHead>
@@ -142,7 +158,7 @@ export function TeachersPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {teachers.data.map((t) => (
+              {shown.map((t) => (
                 <TableRow key={t.id}>
                   <TableCell>
                     <button type="button" onClick={() => openFor(t)} className="text-primary text-left font-medium hover:underline">
@@ -150,6 +166,7 @@ export function TeachersPage() {
                     </button>
                     {t.headline ? <p className="text-muted-foreground max-w-xs truncate text-xs">{t.headline}</p> : null}
                   </TableCell>
+                  <TableCell className="text-sm">{branchName(t.branchId) ?? <span className="text-muted-foreground">—</span>}</TableCell>
                   <TableCell className="text-sm">
                     {t.email ?? <span className="text-muted-foreground">No email</span>}
                     {t.email && !t.hasLogin ? <p className="text-xs text-amber-700">Logs in after first sign-in</p> : null}
@@ -171,7 +188,7 @@ export function TeachersPage() {
       )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
-          <TeacherForm key={editing?.id ?? 'new'} teacher={editing} onDone={() => setOpen(false)} />
+          <TeacherForm key={editing?.id ?? 'new'} teacher={editing} defaultBranch={branch} onDone={() => setOpen(false)} />
         </DialogContent>
       </Dialog>
     </>

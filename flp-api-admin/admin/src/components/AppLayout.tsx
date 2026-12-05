@@ -1,6 +1,7 @@
 import {
   Bell,
   BookOpen,
+  Building2,
   CalendarClock,
   ClipboardCheck,
   FileCheck2,
@@ -102,6 +103,7 @@ export function AppLayout() {
           title: 'Students and sales',
           items: [
             { to: '/students', label: 'Students', icon: Users },
+            { to: '/branches', label: 'Branches', icon: Building2 },
             { to: '/orders', label: 'Orders', icon: Receipt },
           ],
         },

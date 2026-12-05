@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { teacherWelcomeEmail } from '../messaging/emails.js';
@@ -8,6 +8,7 @@ import { batchMembers, batches, courses, liveClasses, teachers, type Teacher } f
 import { AppError } from '../../lib/errors.js';
 import { normalizeIndianPhone } from '../../lib/phone.js';
 import { recordAudit } from '../admin/audit.js';
+import { assertBranch } from '../branches/branches.admin.routes.js';
 import type { ProvisionAuthUser } from '../auth/demo-auth.js';
 import { ensureTeacherLogin, findTeacher, syncTeacherName } from './teachers.repo.js';
 import { teacherSchema, toTeacherDto } from './teachers.dto.js';
@@ -22,6 +23,7 @@ const fields = {
   bio: z.string().trim().max(3000),
   photoUrl: z.url('Enter a full image link (https://…)').nullable(),
   zoomUser: z.string().trim().max(200).nullable(),
+  branchId: z.uuid().nullable(),
 };
 
 function phoneOrNull(phone: string | null | undefined): string | null | undefined {
@@ -51,7 +53,10 @@ export const teachersAdminRoutes: FastifyPluginAsyncZod<{ db: Db; provisionAuthU
     {
       ...admin,
       schema: {
-        querystring: z.object({ status: z.enum(['active', 'inactive']).optional() }),
+        querystring: z.object({
+          status: z.enum(['active', 'inactive']).optional(),
+          branchId: z.union([z.uuid(), z.literal('none')]).optional(),
+        }),
         response: { 200: z.array(listItem) },
       },
     },
@@ -63,7 +68,16 @@ export const teachersAdminRoutes: FastifyPluginAsyncZod<{ db: Db; provisionAuthU
           batchCount: sql<number>`(select count(*)::int from ${batches} b where b.teacher_id = "teachers"."id" and b.status <> 'archived')`,
         })
         .from(teachers)
-        .where(request.query.status ? eq(teachers.status, request.query.status) : undefined)
+        .where(
+          and(
+            request.query.status ? eq(teachers.status, request.query.status) : undefined,
+            request.query.branchId
+              ? request.query.branchId === 'none'
+                ? isNull(teachers.branchId)
+                : eq(teachers.branchId, request.query.branchId)
+              : undefined,
+          ),
+        )
         .orderBy(asc(teachers.status), asc(teachers.fullName));
       return rows.map((r) => ({ ...toTeacherDto(r.teacher), courseCount: r.courseCount, batchCount: r.batchCount }));
     },
@@ -82,6 +96,7 @@ export const teachersAdminRoutes: FastifyPluginAsyncZod<{ db: Db; provisionAuthU
           bio: fields.bio.default(''),
           photoUrl: fields.photoUrl.optional(),
           zoomUser: fields.zoomUser.optional(),
+          branchId: fields.branchId.optional(),
         }),
         response: { 201: teacherSchema },
       },
@@ -89,6 +104,7 @@ export const teachersAdminRoutes: FastifyPluginAsyncZod<{ db: Db; provisionAuthU
     async (request, reply) => {
       const b = request.body;
       await assertEmailFree(db, b.email);
+      await assertBranch(db, b.branchId);
       const [created] = await db
         .insert(teachers)
         .values({
@@ -99,6 +115,7 @@ export const teachersAdminRoutes: FastifyPluginAsyncZod<{ db: Db; provisionAuthU
           bio: b.bio,
           photoUrl: b.photoUrl ?? null,
           zoomUser: b.zoomUser || null,
+          branchId: b.branchId ?? null,
         })
         .returning();
       const login = await ensureTeacherLogin(db, created!, provisionAuthUser);
@@ -171,6 +188,7 @@ export const teachersAdminRoutes: FastifyPluginAsyncZod<{ db: Db; provisionAuthU
       const before = await findTeacher(db, request.params.id);
       const b = request.body;
       await assertEmailFree(db, b.email, before.id);
+      await assertBranch(db, b.branchId);
       const patch: Partial<Teacher> = {};
       if (b.fullName !== undefined) patch.fullName = b.fullName;
       if (b.email !== undefined) patch.email = b.email;
@@ -180,6 +198,7 @@ export const teachersAdminRoutes: FastifyPluginAsyncZod<{ db: Db; provisionAuthU
       if (b.photoUrl !== undefined) patch.photoUrl = b.photoUrl;
       if (b.zoomUser !== undefined) patch.zoomUser = b.zoomUser || null;
       if (b.status !== undefined) patch.status = b.status;
+      if (b.branchId !== undefined) patch.branchId = b.branchId;
 
       const [updated] = await db
         .update(teachers)

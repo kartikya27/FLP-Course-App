@@ -1,6 +1,7 @@
 export * from './admin.js';
 export * from './attendance.js';
 export * from './batches.js';
+export * from './branches.js';
 export * from './catalog.js';
 export * from './commerce.js';
 export * from './devices.js';

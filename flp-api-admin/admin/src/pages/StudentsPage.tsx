@@ -3,6 +3,8 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useAddStudent, useStudents } from '@/api/hooks'
+import { BranchFilter, BranchSelect } from '@/components/BranchSelect'
+import { useBranchFilter, useBranchNames } from '@/lib/branch-filter'
 import { DeleteButton } from '@/components/DeleteButton'
 import { Field } from '@/components/Field'
 import { PageHeader } from '@/components/PageHeader'
@@ -15,13 +17,14 @@ import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatIstDate, formatPhone } from '@/lib/format'
 
-function AddStudentDialog() {
+function AddStudentDialog({ defaultBranch }: { defaultBranch: string }) {
   const navigate = useNavigate()
   const add = useAddStudent()
   const [open, setOpen] = useState(false)
   const [phone, setPhone] = useState('')
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
+  const [branchId, setBranchId] = useState('')
   const [error, setError] = useState<string | null>(null)
 
   const submit = (e: FormEvent) => {
@@ -30,7 +33,7 @@ function AddStudentDialog() {
     if (fullName.trim().length < 2) return setError('Enter the full name')
     setError(null)
     add.mutate(
-      { phone: phone.trim(), fullName: fullName.trim(), email: email.trim() || null },
+      { phone: phone.trim(), fullName: fullName.trim(), email: email.trim() || null, branchId: branchId || null },
       {
         onSuccess: (student) => {
           toast.success(`${student.fullName ?? 'Student'} added. They log in with this number.`)
@@ -46,7 +49,14 @@ function AddStudentDialog() {
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // A new student starts in the branch being looked at.
+        if (next) setBranchId(defaultBranch === 'none' ? '' : defaultBranch)
+        setOpen(next)
+      }}
+    >
       <DialogTrigger asChild>
         <Button>
           <Plus className="size-4" /> Add student
@@ -66,6 +76,9 @@ function AddStudentDialog() {
           </Field>
           <Field id="student-email" label="Email (optional)">
             <Input id="student-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          </Field>
+          <Field id="student-branch" label="Branch">
+            <BranchSelect id="student-branch" value={branchId} onChange={(e) => setBranchId(e.target.value)} />
           </Field>
           {error ? <p className="text-destructive text-sm">{error}</p> : null}
           <DialogFooter>
@@ -91,12 +104,15 @@ function useDebounced(value: string, ms: number) {
 export function StudentsPage() {
   const [search, setSearch] = useState('')
   const query = useDebounced(search.trim(), 300)
-  const students = useStudents(query)
+  const [branch, setBranch] = useBranchFilter()
+  const branchName = useBranchNames()
+  const students = useStudents(query, branch)
 
   return (
     <>
-      <PageHeader title="Students" description="Find students, add them and give them access." actions={<AddStudentDialog />} />
-      <div className="relative mb-4 max-w-sm">
+      <PageHeader title="Students" description="Find students, add them and give them access." actions={<AddStudentDialog defaultBranch={branch} />} />
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+      <div className="relative w-full max-w-sm">
         <Search className="text-muted-foreground absolute top-2.5 left-3 size-4" />
         <Input
           aria-label="Search students"
@@ -106,6 +122,8 @@ export function StudentsPage() {
           className="pl-9"
         />
       </div>
+      <BranchFilter value={branch} onChange={setBranch} />
+      </div>
       {students.isPending ? (
         <LoadingRows />
       ) : students.isError ? (
@@ -113,8 +131,8 @@ export function StudentsPage() {
       ) : students.data.items.length === 0 ? (
         <EmptyState
           icon={Users}
-          title={query ? 'No students match' : 'No students yet'}
-          message={query ? 'Try another name or number.' : 'Students appear here when they sign up or you add them.'}
+          title={query || branch ? 'No students match' : 'No students yet'}
+          message={query || branch ? 'Try another name, number or branch.' : 'Students appear here when they sign up or you add them.'}
         />
       ) : (
         <div className="bg-background rounded-lg border">
@@ -123,6 +141,7 @@ export function StudentsPage() {
               <TableRow>
                 <TableHead>Student</TableHead>
                 <TableHead>Mobile</TableHead>
+                <TableHead>Branch</TableHead>
                 <TableHead className="text-right">Access</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Joined</TableHead>
@@ -139,6 +158,7 @@ export function StudentsPage() {
                     {s.email ? <p className="text-muted-foreground text-xs">{s.email}</p> : null}
                   </TableCell>
                   <TableCell className="text-sm tabular-nums">{formatPhone(s.phone)}</TableCell>
+                  <TableCell className="text-sm">{branchName(s.branchId) ?? <span className="text-muted-foreground">—</span>}</TableCell>
                   <TableCell className="text-right">{s.enrollmentCount}</TableCell>
                   <TableCell>
                     <StatusBadge value={s.status} />
