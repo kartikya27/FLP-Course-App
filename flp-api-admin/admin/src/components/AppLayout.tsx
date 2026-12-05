@@ -128,16 +128,17 @@ export function AppLayout() {
   return (
     <div className="flex min-h-screen">
       <aside className="bg-sidebar text-sidebar-foreground sticky top-0 flex h-screen w-64 shrink-0 flex-col px-4 py-5">
-        <div className="rounded-lg bg-white px-4 py-3 shadow-[0_1px_0_rgb(0_0_0/0.25)]">
+        <div className="shrink-0 rounded-lg bg-white px-4 py-3 shadow-[0_1px_0_rgb(0_0_0/0.25)]">
           <Logo className="h-9" />
         </div>
-        <p className="mt-3 mb-6 px-1 text-[12px] text-white/45">{isAdmin ? 'Course admin' : 'Teacher workspace'}</p>
-        <nav className="flex flex-col">
+        <p className="mt-3 mb-6 shrink-0 px-1 text-[12px] text-white/45">{isAdmin ? 'Course admin' : 'Teacher workspace'}</p>
+        {/* The menu scrolls on short screens so the account block below stays inside the sidebar. */}
+        <nav className="-mr-2 flex min-h-0 flex-1 flex-col overflow-y-auto pr-2 [scrollbar-color:rgb(255_255_255/0.2)_transparent] [scrollbar-width:thin]">
           {groups.map((g) => (
             <NavGroup key={g.title} title={g.title} items={g.items} />
           ))}
         </nav>
-        <div className="border-sidebar-border mt-auto border-t pt-4">
+        <div className="border-sidebar-border mt-4 shrink-0 border-t pt-4">
           <div className="mb-3 flex items-center gap-3 px-1">
             <div className="bg-brand-blue flex size-9 items-center justify-center rounded-full text-[13px] font-semibold text-white">
               {(profile?.fullName ?? 'A').slice(0, 1)}
