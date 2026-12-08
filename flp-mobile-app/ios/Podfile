@@ -8,11 +8,11 @@ require Pod::Executable.execute_command('node', ['-p',
 platform :ios, min_ios_version_supported
 prepare_react_native_project!
 
-linkage = ENV['USE_FRAMEWORKS']
-if linkage != nil
-  Pod::UI.puts "Configuring Pod with #{linkage}ally linked Frameworks".green
-  use_frameworks! :linkage => linkage.to_sym
-end
+# react-native-firebase pulls Firebase in through Swift Package Manager, which only links with
+# dynamic frameworks (static linkage gives duplicate Firebase symbols). USE_FRAMEWORKS can override.
+linkage = ENV['USE_FRAMEWORKS'] || 'dynamic'
+Pod::UI.puts "Configuring Pod with #{linkage}ally linked Frameworks".green
+use_frameworks! :linkage => linkage.to_sym
 
 target 'FLPCourseApp' do
   config = use_native_modules!
@@ -30,5 +30,16 @@ target 'FLPCourseApp' do
       :mac_catalyst_enabled => false,
       # :ccache_enabled => true
     )
+
+    # With dynamic frameworks, react-native-razorpay must link Razorpay.framework (from
+    # razorpay-core-pod) itself: RazorpayCheckout lives there, not in RazorpayStandard.
+    installer.pods_project.targets.each do |target|
+      next unless target.name == 'react-native-razorpay'
+      target.build_configurations.each do |build_config|
+        flags = build_config.build_settings['OTHER_LDFLAGS'] || ['$(inherited)']
+        flags = [flags] if flags.is_a?(String)
+        build_config.build_settings['OTHER_LDFLAGS'] = flags + ['-framework', '"Razorpay"']
+      end
+    end
   end
 end
