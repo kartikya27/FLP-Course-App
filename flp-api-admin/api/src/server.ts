@@ -26,8 +26,10 @@ import {
   createSupabaseAuthUserProvisioner,
   authUserLookup,
   createSupabaseAuthUserRemover,
+  createSupabaseStaffPasswordSetter,
   type DeleteAuthUser,
   type ProvisionAuthUser,
+  type SetStaffPassword,
 } from './modules/auth/demo-auth.js';
 
 const env = loadEnv();
@@ -60,6 +62,17 @@ function authUserRemover(env: Env, db: Db): DeleteAuthUser | undefined {
   );
 }
 
+// Passwords live in Supabase; the local stand-in table has none, so there is nothing to reset there.
+function staffPasswordSetter(env: Env): SetStaffPassword | undefined {
+  const host = new URL(env.DATABASE_URL).hostname;
+  if (host === 'localhost' || host === '127.0.0.1' || !env.SUPABASE_SERVICE_ROLE_KEY) return undefined;
+  return createSupabaseStaffPasswordSetter(
+    createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    }),
+  );
+}
+
 function demoLogin(env: Env, provision: ProvisionAuthUser | undefined): DemoLogin | undefined {
   const admin =
     env.DEMO_ADMIN_EMAIL && env.DEMO_ADMIN_PASSWORD
@@ -78,9 +91,10 @@ function demoLogin(env: Env, provision: ProvisionAuthUser | undefined): DemoLogi
 
 const provisionAuthUser = authUserProvisioner(env, db);
 const demo = demoLogin(env, provisionAuthUser);
-const mailer = mailerFromEnv(env);
+// The app's log exists only once the app is built, before anything is sent.
+const mailer = mailerFromEnv(env, (failure) => app.log.warn(failure, 'Email provider failed; trying the next one if there is one'));
 const otpChannels = otpChannelsFromEnv(env);
-// Codes the API sends itself: students by WhatsApp or SMS, staff by email (Zoho CPaaS / Meta).
+// Codes the API sends itself: students by WhatsApp or SMS, staff by email (Meta, Zoho CPaaS, Gmail).
 const reviewPhone = env.REVIEW_PHONE ? normalizeIndianPhone(env.REVIEW_PHONE) : null;
 const login: CodeLogin | undefined =
   env.AUTH_TOKEN_SECRET && (otpChannels.length > 0 || mailer || reviewPhone)
@@ -173,6 +187,7 @@ const app = await buildApp({
   appConfig,
   quizAi,
   provisionAuthUser,
+  setStaffPassword: staffPasswordSetter(env),
   deleteAuthUser: authUserRemover(env, db),
   payments,
   zoom,

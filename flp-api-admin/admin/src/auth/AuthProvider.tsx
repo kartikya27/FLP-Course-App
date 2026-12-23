@@ -23,12 +23,18 @@ export interface AuthContextValue {
   status: AuthStatus
   profile: ProfileDto | null
   signIn(email: string, password: string): Promise<void>
-  // The API can email staff a one-time login code (Zoho CPaaS).
+  // The API can email staff a one-time login code.
   emailLogin: boolean
   // Emails a code; throws Error with a message to show.
   sendEmailCode(email: string): Promise<void>
   // Logs in with the emailed code; throws Error with a message to show.
   signInWithCode(email: string, code: string): Promise<void>
+  // Staff can choose a new password with an emailed code.
+  passwordReset: boolean
+  // Emails a reset code; throws Error with a message to show.
+  sendResetCode(email: string): Promise<void>
+  // Sets the new password; throws Error with a message to show. Doesn't log in.
+  resetPassword(email: string, code: string, password: string): Promise<void>
   signOut(): Promise<void>
   retry(): Promise<void>
   // After the person edits their own profile.
@@ -48,6 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // The API offers demo staff login (local and demo servers).
   const demoStaff = useRef(false)
   const [emailLogin, setEmailLogin] = useState(false)
+  const [passwordReset, setPasswordReset] = useState(false)
 
   const forget = useCallback(async () => {
     clearDemoToken()
@@ -108,9 +115,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void (async () => {
       try {
-        const options = await apiFetch<{ demoStaff?: boolean; emailLogin?: boolean }>('/v1/auth/options')
+        const options = await apiFetch<{ demoStaff?: boolean; emailLogin?: boolean; passwordReset?: boolean }>('/v1/auth/options')
         demoStaff.current = Boolean(options?.demoStaff)
         setEmailLogin(Boolean(options?.emailLogin))
+        setPasswordReset(Boolean(options?.passwordReset))
       } catch {
         demoStaff.current = false
       }
@@ -189,6 +197,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus(staffStatus(result.profile.role) ?? 'notAuthorized')
   }, [])
 
+  const sendResetCode = useCallback(async (email: string) => {
+    try {
+      await apiFetch('/v1/auth/password/forgot', { method: 'POST', body: JSON.stringify({ email }) })
+    } catch (err) {
+      throw new Error(err instanceof ApiError ? err.message : 'Could not send the code. Please try again.', {
+        cause: err,
+      })
+    }
+  }, [])
+
+  const resetPassword = useCallback(async (email: string, code: string, password: string) => {
+    try {
+      await apiFetch('/v1/auth/password/reset', { method: 'POST', body: JSON.stringify({ email, code, password }) })
+    } catch (err) {
+      throw new Error(err instanceof ApiError ? err.message : 'Could not change the password. Please try again.', {
+        cause: err,
+      })
+    }
+  }, [])
+
   const signOut = useCallback(async () => {
     latestRequest.current++
     adminId.current = null
@@ -206,8 +234,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const profileChanged = useCallback((next: ProfileDto) => setProfile(next), [])
 
   const value = useMemo(
-    () => ({ status, profile, signIn, emailLogin, sendEmailCode, signInWithCode, signOut, retry, profileChanged }),
-    [status, profile, signIn, emailLogin, sendEmailCode, signInWithCode, signOut, retry, profileChanged],
+    () => ({
+      status,
+      profile,
+      signIn,
+      emailLogin,
+      sendEmailCode,
+      signInWithCode,
+      passwordReset,
+      sendResetCode,
+      resetPassword,
+      signOut,
+      retry,
+      profileChanged,
+    }),
+    [
+      status,
+      profile,
+      signIn,
+      emailLogin,
+      sendEmailCode,
+      signInWithCode,
+      passwordReset,
+      sendResetCode,
+      resetPassword,
+      signOut,
+      retry,
+      profileChanged,
+    ],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

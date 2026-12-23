@@ -26,7 +26,7 @@ describe('demo staff login', () => {
     it('is advertised to the admin panel', async () => {
       const res = await ctx.app.inject({ method: 'GET', url: '/v1/auth/options' });
 
-      expect(res.json()).toEqual({ demoOtp: false, demoStaff: true, otpLogin: false, otpChannels: [], emailLogin: false });
+      expect(res.json()).toEqual({ demoOtp: false, demoStaff: true, otpLogin: false, otpChannels: [], emailLogin: false, passwordReset: false });
     });
 
     it('creates the admin on first login and returns a token that opens admin routes', async () => {

@@ -15,6 +15,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 }))
 
 import { AuthProvider } from '@/auth/AuthProvider'
+import { ApiError } from '@/lib/api'
 import { LoginPage } from '@/pages/LoginPage'
 
 function renderLogin() {
@@ -126,5 +127,95 @@ describe('LoginPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
 
     expect(await screen.findByText('dashboard home')).toBeInTheDocument()
+  })
+
+  describe('forgot password', () => {
+    const codeSent = { channel: 'email', expiresInSeconds: 600, resendInSeconds: 30 }
+
+    function routes(over: Record<string, () => unknown> = {}, options: object = { passwordReset: true }) {
+      apiFetch.mockImplementation(async (path: string) => {
+        if (over[path]) return over[path]()
+        if (path === '/v1/auth/options') return options
+        if (path === '/v1/auth/password/forgot') return codeSent
+        return {}
+      })
+    }
+
+    async function openAndSend() {
+      await userEvent.click(await screen.findByRole('button', { name: 'Forgot password?' }))
+      await userEvent.type(await screen.findByLabelText('Email'), 'Asha@Example.com')
+      await userEvent.click(screen.getByRole('button', { name: 'Send reset code' }))
+      await userEvent.type(await screen.findByLabelText('Reset code'), '123 456')
+    }
+
+    async function choose(password: string, again = password) {
+      await userEvent.type(screen.getByLabelText('New password'), password)
+      await userEvent.type(screen.getByLabelText('New password again'), again)
+      await userEvent.click(screen.getByRole('button', { name: 'Change password and log in' }))
+    }
+
+    it('emails a code, sets the new password and logs in with it', async () => {
+      primeAuthMock(auth, null)
+      routes()
+      renderLogin()
+      await openAndSend()
+      await choose('new-password-1')
+
+      await vi.waitFor(() =>
+        expect(auth.signInWithPassword).toHaveBeenCalledWith({ email: 'asha@example.com', password: 'new-password-1' }),
+      )
+      const reset = apiFetch.mock.calls.find(([path]) => path === '/v1/auth/password/reset')!
+      expect(JSON.parse((reset[1] as RequestInit).body as string)).toEqual({
+        email: 'asha@example.com',
+        code: '123456',
+        password: 'new-password-1',
+      })
+    })
+
+    it('checks the new password before sending it', async () => {
+      primeAuthMock(auth, null)
+      routes()
+      renderLogin()
+      await openAndSend()
+      await choose('new-password-1', 'different-1')
+
+      expect(screen.getByText('The two passwords are different')).toBeInTheDocument()
+      expect(apiFetch.mock.calls.some(([path]) => path === '/v1/auth/password/reset')).toBe(false)
+    })
+
+    it("shows the server's message for a wrong code and does not log in", async () => {
+      primeAuthMock(auth, null)
+      routes({
+        '/v1/auth/password/reset': () => {
+          throw new ApiError(401, 'INVALID_OTP', 'Wrong code. Please try again.')
+        },
+      })
+      renderLogin()
+      await openAndSend()
+      await choose('new-password-1')
+
+      expect(await screen.findByText('Wrong code. Please try again.')).toBeInTheDocument()
+      expect(auth.signInWithPassword).not.toHaveBeenCalled()
+    })
+
+    it('says so when the server cannot email reset codes', async () => {
+      primeAuthMock(auth, null)
+      routes({}, {})
+      renderLogin()
+      await userEvent.click(await screen.findByRole('button', { name: 'Forgot password?' }))
+
+      expect(await screen.findByText(/isn’t available right now/)).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'Back to login' }))
+      expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument()
+    })
+
+    it('is offered next to the email code login too', async () => {
+      primeAuthMock(auth, null)
+      routes({}, { emailLogin: true, passwordReset: true })
+      renderLogin()
+
+      expect(await screen.findByRole('button', { name: 'Email me a login code' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Forgot password?' })).toBeInTheDocument()
+    })
   })
 })

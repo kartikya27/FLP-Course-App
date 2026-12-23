@@ -1,6 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loginCodes, profiles, teachers } from '../src/db/schema/index.js';
+import { createFallbackMailer } from '../src/modules/messaging/fallback-mailer.js';
 import type { MailMessage, Mailer, OtpChannel, OtpChannelName } from '../src/modules/messaging/messaging.js';
 import { createTestContext, type TestContext } from './helpers/app.js';
 import { createAdmin, createStudent } from './helpers/factories.js';
@@ -69,7 +70,7 @@ describe('student login codes by WhatsApp and SMS', () => {
   it('tells the app that the API sends codes, and how', async () => {
     const res = await ctx.app.inject({ method: 'GET', url: '/v1/auth/options' });
 
-    expect(res.json()).toEqual({ demoOtp: false, demoStaff: false, otpLogin: true, otpChannels: ['whatsapp', 'sms'], emailLogin: false });
+    expect(res.json()).toEqual({ demoOtp: false, demoStaff: false, otpLogin: true, otpChannels: ['whatsapp', 'sms'], emailLogin: false, passwordReset: false });
   });
 
   it('sends a code on WhatsApp, and the code logs the student in', async () => {
@@ -491,6 +492,27 @@ describe('admin test of the login messages', () => {
     expect(await ctx.db.select().from(loginCodes)).toHaveLength(0);
   });
 
+  it('tests each email provider apart, even when the first one works', async () => {
+    const gmail = { ...fakeMailer(), provider: 'gmail-smtp' };
+    const zoho = { provider: 'zoho-email', send: async () => Promise.reject(new Error('zoho is down')) };
+    const both = await createTestContext({ codeLogin: { mailer: createFallbackMailer([zoho, gmail]) } });
+    try {
+      const admin = await createAdmin(both);
+      const res = await both.app.inject({
+        method: 'POST',
+        url: '/v1/admin/messaging/test',
+        headers: admin.headers,
+        payload: { email: 'owner@flp.test' },
+      });
+      expect(res.json().results).toEqual([
+        { provider: 'zoho-email', channel: 'email', ok: false, error: 'zoho is down' },
+        { provider: 'gmail-smtp', channel: 'email', ok: true, error: null },
+      ]);
+    } finally {
+      await both.close();
+    }
+  });
+
   it('lists the providers that are on', async () => {
     const admin = await createAdmin(ctx);
     const res = await ctx.app.inject({ method: 'GET', url: '/v1/admin/messaging', headers: admin.headers });
@@ -501,6 +523,7 @@ describe('admin test of the login messages', () => {
         { provider: 'zoho-sms', channel: 'sms' },
       ],
       email: 'fake-email',
+      emailProviders: ['fake-email'],
     });
   });
 

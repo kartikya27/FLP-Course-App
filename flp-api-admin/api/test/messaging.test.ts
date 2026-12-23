@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { loadEnv } from '../src/config/env.js';
 import { loginCodeEmail, receiptEmail } from '../src/modules/messaging/emails.js';
+import { createFallbackMailer } from '../src/modules/messaging/fallback-mailer.js';
+import { createGmailMailer } from '../src/modules/messaging/gmail-smtp.js';
 import { MessagingError } from '../src/modules/messaging/messaging.js';
 import { mailerFromEnv, otpChannelsFromEnv } from '../src/modules/messaging/setup.js';
 import { createMetaWhatsappOtp } from '../src/modules/messaging/whatsapp-cloud.js';
@@ -267,6 +269,95 @@ describe('messaging from the environment', () => {
     const env = loadEnv({ ...required, ...secret, ZOHO_EMAIL_API_KEY: 'k', MAIL_FROM_ADDRESS: 'noreply@flp.test' });
 
     expect(mailerFromEnv(env)?.provider).toBe('zoho-email');
+  });
+
+  const zohoMail = { ZOHO_EMAIL_API_KEY: 'k', MAIL_FROM_ADDRESS: 'noreply@flp.test' };
+  const gmail = { GMAIL_SMTP_USER: 'flp@gmail.com', GMAIL_SMTP_APP_PASSWORD: 'abcd efgh ijkl mnop' };
+
+  it('tries Zoho then Gmail, or as MAIL_PROVIDERS says', () => {
+    const provider = (extra: object) => mailerFromEnv(loadEnv({ ...required, ...secret, ...extra }))?.provider;
+
+    expect(provider(gmail)).toBe('gmail-smtp');
+    expect(provider({ ...zohoMail, ...gmail })).toBe('zoho-email → gmail-smtp');
+    expect(provider({ ...zohoMail, ...gmail, MAIL_PROVIDERS: 'gmail, zoho' })).toBe('gmail-smtp → zoho-email');
+    expect(provider({ ...zohoMail, ...gmail, MAIL_PROVIDERS: 'gmail' })).toBe('gmail-smtp');
+  });
+
+  it('refuses half-set or wrong Gmail settings', () => {
+    expect(() => loadEnv({ ...required, ...secret, GMAIL_SMTP_USER: 'flp@gmail.com' })).toThrow(/GMAIL_SMTP_APP_PASSWORD/);
+    expect(() => loadEnv({ ...required, ...gmail })).toThrow(/AUTH_TOKEN_SECRET/);
+    expect(() => loadEnv({ ...required, ...secret, ...gmail, GMAIL_SMTP_PORT: '25' })).toThrow(/GMAIL_SMTP_PORT/);
+    expect(() => loadEnv({ ...required, MAIL_PROVIDERS: 'outlook' })).toThrow(/MAIL_PROVIDERS/);
+  });
+});
+
+describe('Gmail SMTP', () => {
+  const mail = loginCodeEmail({ to: 'meera@flp.test', name: 'Meera', code: '123456', minutes: 10 });
+
+  it('sends as the mailbox itself, with HTML and text', async () => {
+    const calls: unknown[] = [];
+    const mailer = createGmailMailer({
+      user: 'flp@gmail.com',
+      appPassword: 'x',
+      fromName: 'FLP Worldwide',
+      transport: { sendMail: async (m) => calls.push(m) },
+    });
+
+    await mailer.send(mail);
+
+    expect(calls).toEqual([
+      {
+        from: { name: 'FLP Worldwide', address: 'flp@gmail.com' },
+        to: { name: 'Meera', address: 'meera@flp.test' },
+        subject: '123456 is your FLP login code',
+        html: mail.html,
+        text: mail.text,
+      },
+    ]);
+  });
+
+  it('says what to check when Google refuses the login', async () => {
+    const refusal = Object.assign(new Error('Invalid login: 535-5.7.8 Username and Password not accepted'), { code: 'EAUTH', responseCode: 535 });
+    const mailer = createGmailMailer({
+      user: 'flp@gmail.com',
+      appPassword: 'x',
+      fromName: 'FLP',
+      transport: { sendMail: async () => Promise.reject(refusal) },
+    });
+
+    const err = (await mailer.send(mail).catch((e: unknown) => e)) as MessagingError;
+    expect(err).toBeInstanceOf(MessagingError);
+    expect(err.status).toBe(535);
+    expect(err.detail).toMatch(/535.*App password/);
+  });
+});
+
+describe('email fallback', () => {
+  const mail = loginCodeEmail({ to: 'meera@flp.test', name: null, code: '123456', minutes: 10 });
+  const one = (provider: string, works: boolean, log: string[]) => ({
+    provider,
+    async send() {
+      log.push(provider);
+      if (!works) throw new Error(`${provider} is down`);
+    },
+  });
+
+  it('stops at the first provider that sends', async () => {
+    const tried: string[] = [];
+    await createFallbackMailer([one('a', true, tried), one('b', true, tried)]).send(mail);
+    expect(tried).toEqual(['a']);
+  });
+
+  it('sends through the next one when the first fails, and reports the failure', async () => {
+    const tried: string[] = [];
+    const failures: unknown[] = [];
+    await createFallbackMailer([one('a', false, tried), one('b', true, tried)], (f) => failures.push(f)).send(mail);
+    expect(tried).toEqual(['a', 'b']);
+    expect(failures).toEqual([{ provider: 'a', reason: 'a is down' }]);
+  });
+
+  it('fails with every reason when none could send', async () => {
+    await expect(createFallbackMailer([one('a', false, []), one('b', false, [])]).send(mail)).rejects.toThrow(/a is down; b is down/);
   });
 });
 

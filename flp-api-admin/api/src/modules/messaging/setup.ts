@@ -1,4 +1,6 @@
 import type { Env } from '../../config/env.js';
+import { createFallbackMailer } from './fallback-mailer.js';
+import { createGmailMailer } from './gmail-smtp.js';
 import type { Mailer, OtpChannel } from './messaging.js';
 import { createMetaWhatsappOtp } from './whatsapp-cloud.js';
 import { createZohoMailer, createZohoSmsOtp, createZohoWhatsappOtp } from './zoho-cpaas.js';
@@ -46,12 +48,30 @@ export function otpChannelsFromEnv(env: Env): OtpChannel[] {
   return [...new Set(env.OTP_CHANNELS)].flatMap((name) => byName[name]);
 }
 
-export function mailerFromEnv(env: Env): Mailer | undefined {
-  if (!env.ZOHO_EMAIL_API_KEY || !env.MAIL_FROM_ADDRESS) return undefined;
-  return createZohoMailer({
-    apiKey: env.ZOHO_EMAIL_API_KEY,
-    baseUrl: env.ZOHO_CPAAS_BASE_URL,
-    fromAddress: env.MAIL_FROM_ADDRESS,
-    fromName: env.MAIL_FROM_NAME,
-  });
+// Email providers from the environment, in MAIL_PROVIDERS order: when one fails, the next sends.
+export function mailerFromEnv(
+  env: Env,
+  onFailure?: (failure: { provider: string; reason: string }) => void,
+): Mailer | undefined {
+  const zoho =
+    env.ZOHO_EMAIL_API_KEY && env.MAIL_FROM_ADDRESS
+      ? createZohoMailer({
+          apiKey: env.ZOHO_EMAIL_API_KEY,
+          baseUrl: env.ZOHO_CPAAS_BASE_URL,
+          fromAddress: env.MAIL_FROM_ADDRESS,
+          fromName: env.MAIL_FROM_NAME,
+        })
+      : undefined;
+  const gmail =
+    env.GMAIL_SMTP_USER && env.GMAIL_SMTP_APP_PASSWORD
+      ? createGmailMailer({
+          user: env.GMAIL_SMTP_USER,
+          appPassword: env.GMAIL_SMTP_APP_PASSWORD,
+          fromName: env.MAIL_FROM_NAME,
+          port: env.GMAIL_SMTP_PORT === '587' ? 587 : 465,
+        })
+      : undefined;
+  const byName = { zoho, gmail };
+  const mailers = [...new Set(env.MAIL_PROVIDERS)].flatMap((name) => byName[name] ?? []);
+  return mailers.length > 1 ? createFallbackMailer(mailers, onFailure) : mailers[0];
 }

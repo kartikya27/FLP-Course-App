@@ -51,7 +51,7 @@ describe('SettingsPage', () => {
 
   it('sends a test code and shows what each provider answered', async () => {
     routeApi(apiFetch, {
-      '/v1/admin/messaging': { otpChannels: [{ provider: 'meta-whatsapp', channel: 'whatsapp' }], email: 'zoho-email' },
+      '/v1/admin/messaging': { otpChannels: [{ provider: 'meta-whatsapp', channel: 'whatsapp' }], email: 'zoho-email → gmail-smtp', emailProviders: ['zoho-email', 'gmail-smtp'] },
       'POST /v1/admin/messaging/test': {
         results: [
           { provider: 'meta-whatsapp', channel: 'whatsapp', ok: false, error: 'HTTP 404: #132001 Template name does not exist in the translation' },
@@ -61,7 +61,7 @@ describe('SettingsPage', () => {
     })
     renderPage(<SettingsPage />)
 
-    expect(await screen.findByText(/Login codes: WhatsApp \(Meta\)\. Email: Email \(Zoho\)\./)).toBeInTheDocument()
+    expect(await screen.findByText(/Login codes: WhatsApp \(Meta\)\. Email: Email \(Zoho\), then Email \(Gmail\)\./)).toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('Your mobile number'), '9876543210')
     await userEvent.type(screen.getByLabelText('Your email'), 'owner@flp.test')
     await userEvent.click(screen.getByRole('button', { name: 'Send test' }))

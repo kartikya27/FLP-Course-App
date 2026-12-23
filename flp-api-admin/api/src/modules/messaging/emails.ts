@@ -44,6 +44,25 @@ export function loginCodeEmail(opts: { to: string; name?: string | null; code: s
   };
 }
 
+export function passwordResetEmail(opts: { to: string; name?: string | null; code: string; minutes: number }): MailMessage {
+  const hello = opts.name ? `Hi ${opts.name},` : 'Hi,';
+  return {
+    to: { address: opts.to, name: opts.name },
+    subject: `${opts.code} is your FLP password reset code`,
+    html: layout({
+      preheader: `Your FLP password reset code. It expires in ${opts.minutes} minutes.`,
+      heading: 'Reset your password',
+      paragraphs: [
+        `${escapeHtml(hello)} use this code to choose a new password for the FLP admin panel:`,
+        `It expires in ${opts.minutes} minutes. If you didn't ask for this, you can ignore this email; your password stays the same. Never share this code.`,
+      ],
+      code: opts.code,
+    }),
+    text: `${hello}\n\nYour FLP password reset code is ${opts.code}. It expires in ${opts.minutes} minutes.\n\nIf you didn't ask for this, ignore this email; your password stays the same. Never share this code.\n\nFLP Worldwide`,
+    reference: 'staff-password-reset',
+  };
+}
+
 export function teacherWelcomeEmail(opts: { to: string; name: string; loginUrl?: string }): MailMessage {
   const where = opts.loginUrl ? `at ${opts.loginUrl}` : 'in the FLP admin panel';
   return {

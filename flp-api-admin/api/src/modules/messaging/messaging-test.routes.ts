@@ -6,7 +6,7 @@ import { newLoginCode } from '../auth/login-codes.js';
 import { escapeHtml, MessagingError, type Mailer, type OtpChannel } from './messaging.js';
 
 const resultSchema = z.object({
-  // e.g. "meta-whatsapp", "zoho-sms", "zoho-email"
+  // e.g. "meta-whatsapp", "zoho-sms", "zoho-email", "gmail-smtp"
   provider: z.string(),
   channel: z.enum(['whatsapp', 'sms', 'email']),
   ok: z.boolean(),
@@ -30,6 +30,8 @@ export const messagingTestRoutes: FastifyPluginAsyncZod<{ otpChannels: OtpChanne
   app,
   { otpChannels, mailer },
 ) => {
+  const mailers = mailer ? (mailer.providers ?? [mailer]) : [];
+
   app.get(
     '/v1/admin/messaging',
     {
@@ -38,7 +40,10 @@ export const messagingTestRoutes: FastifyPluginAsyncZod<{ otpChannels: OtpChanne
         response: {
           200: z.object({
             otpChannels: z.array(z.object({ provider: z.string(), channel: z.enum(['whatsapp', 'sms']) })),
+            // Every email provider together, e.g. "zoho-email → gmail-smtp".
             email: z.string().nullable(),
+            // The same ones apart, in the order tried.
+            emailProviders: z.array(z.string()),
           }),
         },
       },
@@ -46,6 +51,7 @@ export const messagingTestRoutes: FastifyPluginAsyncZod<{ otpChannels: OtpChanne
     async () => ({
       otpChannels: otpChannels.map((c) => ({ provider: c.provider, channel: c.name })),
       email: mailer?.provider ?? null,
+      emailProviders: mailers.map((m) => m.provider),
     }),
   );
 
@@ -87,19 +93,21 @@ export const messagingTestRoutes: FastifyPluginAsyncZod<{ otpChannels: OtpChanne
       }
 
       if (email) {
-        if (!mailer) throw new AppError(409, 'NOT_CONFIGURED', 'No email settings are on the server yet.');
+        if (mailers.length === 0) throw new AppError(409, 'NOT_CONFIGURED', 'No email settings are on the server yet.');
         const text = 'This is a test email from FLP Worldwide. Email from the API works.';
-        try {
-          await mailer.send({
-            to: { address: email },
-            subject: 'FLP Worldwide test email',
-            text,
-            html: `<p>${escapeHtml(text)}</p>`,
-            reference: 'settings-test',
-          });
-          results.push({ provider: mailer.provider, channel: 'email', ok: true, error: null });
-        } catch (err) {
-          results.push({ provider: mailer.provider, channel: 'email', ok: false, error: reason(err) });
+        for (const one of mailers) {
+          try {
+            await one.send({
+              to: { address: email },
+              subject: `FLP Worldwide test email (${one.provider})`,
+              text,
+              html: `<p>${escapeHtml(text)}</p>`,
+              reference: 'settings-test',
+            });
+            results.push({ provider: one.provider, channel: 'email', ok: true, error: null });
+          } catch (err) {
+            results.push({ provider: one.provider, channel: 'email', ok: false, error: reason(err) });
+          }
         }
       }
 

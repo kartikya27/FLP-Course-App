@@ -1,4 +1,4 @@
-// Shared pieces of the messaging providers (Zoho CPaaS and Meta's WhatsApp Cloud API).
+// Shared pieces of the messaging providers (Zoho CPaaS, Gmail and Meta's WhatsApp Cloud API).
 
 export type OtpChannelName = 'whatsapp' | 'sms';
 
@@ -23,8 +23,11 @@ export interface MailMessage {
 }
 
 export interface Mailer {
+  // e.g. "zoho-email", or "zoho-email → gmail-smtp" for one that falls back.
   provider: string;
   send(message: MailMessage): Promise<void>;
+  // The mailers behind a fallback one, in the order tried.
+  providers?: Mailer[];
 }
 
 // A provider answered with an error. `detail` is the provider's own message, for the server log

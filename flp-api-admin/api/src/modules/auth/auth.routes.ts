@@ -6,8 +6,8 @@ import type { Db } from '../../db/client.js';
 import { loginCodes, profiles, teachers, type Profile } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
 import { normalizeIndianPhone } from '../../lib/phone.js';
-import { loginCodeEmail } from '../messaging/emails.js';
-import type { Mailer, OtpChannel, OtpChannelName } from '../messaging/messaging.js';
+import { loginCodeEmail, passwordResetEmail } from '../messaging/emails.js';
+import type { MailMessage, Mailer, OtpChannel, OtpChannelName } from '../messaging/messaging.js';
 import { profileDtoSchema, toProfileDto } from '../profiles/profile.dto.js';
 import { ensureProfile, setProfileRole, updateProfile } from '../profiles/profiles.repo.js';
 import { ensureTeacherLogin } from '../teachers/teachers.repo.js';
@@ -16,6 +16,7 @@ import {
   secretsMatch,
   type DemoAuth,
   type ProvisionAuthUser,
+  type SetStaffPassword,
   type SignedTokens,
 } from './demo-auth.js';
 import {
@@ -55,6 +56,10 @@ export interface CodeLogin {
   review?: { phone: string; code: string };
 }
 
+// Reset codes share the staff codes' table under their own target, so a reset code can't be used to
+// log in, a login code can't change a password, and each has its own hourly limit.
+const resetTarget = (email: string) => `reset:${email}`;
+
 const tokenResponse = z.object({
   accessToken: z.string(),
   tokenType: z.literal('bearer'),
@@ -92,12 +97,14 @@ export const authRoutes: FastifyPluginAsyncZod<{
   demo?: DemoLogin;
   login?: CodeLogin;
   provisionAuthUser?: ProvisionAuthUser;
-}> = async (app, { db, demo, login, provisionAuthUser }) => {
+  setStaffPassword?: SetStaffPassword;
+}> = async (app, { db, demo, login, provisionAuthUser, setStaffPassword }) => {
   const otpChannels = login?.otpChannels ?? [];
   // The API handles phone login itself (demo code, or codes it sends).
   const phoneCodes = Boolean(demo?.otpCode) || otpChannels.length > 0 || Boolean(login?.review);
   const isReviewPhone = (phone: string) => login?.review?.phone === phone;
   const emailCodes = Boolean(login?.mailer);
+  const passwordReset = Boolean(login?.mailer && provisionAuthUser && setStaffPassword);
 
   async function issue(tokens: SignedTokens, profile: Profile, ttlSeconds = tokens.ttlSeconds) {
     return {
@@ -134,6 +141,8 @@ export const authRoutes: FastifyPluginAsyncZod<{
             otpChannels: z.array(z.enum(['whatsapp', 'sms'])),
             // Staff can log in with a code sent to their email.
             emailLogin: z.boolean(),
+            // Staff can choose a new password with a code sent to their email.
+            passwordReset: z.boolean(),
           }),
         },
       },
@@ -144,6 +153,7 @@ export const authRoutes: FastifyPluginAsyncZod<{
       otpLogin: phoneCodes,
       otpChannels: [...new Set(otpChannels.map((c) => c.name))],
       emailLogin: emailCodes,
+      passwordReset,
     }),
   );
 
@@ -253,8 +263,53 @@ export const authRoutes: FastifyPluginAsyncZod<{
     return teacher ?? null;
   }
 
-  // Emails a login code to an admin or teacher. The answer is the same for any email, so it
+  // Emails a one-time code to an admin or teacher. The answer is the same for any email, so it
   // doesn't tell who is staff.
+  async function emailStaffCode(
+    log: FastifyBaseLogger,
+    { secret, mailer }: { secret: string; mailer: Mailer },
+    input: { email: string; target: string; mail: typeof loginCodeEmail },
+  ) {
+    const sent = { channel: 'email' as const, expiresInSeconds: CODE_TTL_SECONDS, resendInSeconds: RESEND_SECONDS };
+    const person = await staffByEmail(input.email);
+    if (!person) {
+      log.info('Staff code asked for an email that is not an active admin or teacher');
+      return sent;
+    }
+    if (await codeRefusal(db, 'staff', input.target)) return sent;
+
+    const code = newLoginCode();
+    const codeId = await saveLoginCode(db, secret, { purpose: 'staff', target: input.target, channel: 'email', code });
+    const message: MailMessage = input.mail({ to: input.email, name: person.name, code, minutes: CODE_TTL_SECONDS / 60 });
+    try {
+      await mailer.send(message);
+    } catch (err) {
+      logSendFailure(log, mailer.provider, err);
+      await dropLoginCode(db, codeId);
+      throw new AppError(502, 'CODE_NOT_SENT', 'Could not send the email. Please try again in a minute.');
+    }
+    return sent;
+  }
+
+  // The login of the active admin or teacher with this email (a teacher's is created on first use).
+  // Call only after a code proved the email is theirs.
+  async function staffProfile(email: string, provision: ProvisionAuthUser): Promise<Profile> {
+    const notStaff = () => new AppError(403, 'FORBIDDEN', 'This email is not an FLP admin or an active teacher.');
+    const [admin] = await db
+      .select()
+      .from(profiles)
+      .where(and(eq(sql`lower(${profiles.email})`, email), eq(profiles.role, 'admin')));
+    if (admin) {
+      if (admin.status !== 'active') throw notStaff();
+      return admin;
+    }
+    const [teacher] = await db.select().from(teachers).where(eq(sql`lower(${teachers.email})`, email));
+    if (!teacher || teacher.status !== 'active') throw notStaff();
+    const profile = await ensureTeacherLogin(db, teacher, provision);
+    if (!profile || profile.status === 'blocked') throw notStaff();
+    return profile;
+  }
+
   app.post(
     '/v1/auth/email-code/send',
     {
@@ -264,24 +319,7 @@ export const authRoutes: FastifyPluginAsyncZod<{
     async (request) => {
       if (!login?.mailer) throw new AppError(404, 'NOT_FOUND', 'Route not found');
       const email = request.body.email;
-      const sent = { channel: 'email' as const, expiresInSeconds: CODE_TTL_SECONDS, resendInSeconds: RESEND_SECONDS };
-      const person = await staffByEmail(email);
-      if (!person) {
-        request.log.info('Staff login code asked for an email that is not an active admin or teacher');
-        return sent;
-      }
-      if (await codeRefusal(db, 'staff', email)) return sent;
-
-      const code = newLoginCode();
-      const codeId = await saveLoginCode(db, login.secret, { purpose: 'staff', target: email, channel: 'email', code });
-      try {
-        await login.mailer.send(loginCodeEmail({ to: email, name: person.name, code, minutes: CODE_TTL_SECONDS / 60 }));
-      } catch (err) {
-        logSendFailure(request.log, login.mailer.provider, err);
-        await dropLoginCode(db, codeId);
-        throw new AppError(502, 'CODE_NOT_SENT', 'Could not send the email. Please try again in a minute.');
-      }
-      return sent;
+      return emailStaffCode(request.log, { secret: login.secret, mailer: login.mailer }, { email, target: email, mail: loginCodeEmail });
     },
   );
 
@@ -296,21 +334,56 @@ export const authRoutes: FastifyPluginAsyncZod<{
       const email = request.body.email;
       const check = await useLoginCode(db, login.secret, { purpose: 'staff', target: email, code: request.body.code });
       if (check !== 'ok') throw codeError(check);
+      return issue(login.auth, await staffProfile(email, provisionAuthUser), STAFF_TOKEN_TTL_SECONDS);
+    },
+  );
 
-      const notStaff = () => new AppError(403, 'FORBIDDEN', 'This email is not an FLP admin or an active teacher.');
-      const [admin] = await db
-        .select()
-        .from(profiles)
-        .where(and(eq(sql`lower(${profiles.email})`, email), eq(profiles.role, 'admin')));
-      if (admin) {
-        if (admin.status !== 'active') throw notStaff();
-        return issue(login.auth, admin, STAFF_TOKEN_TTL_SECONDS);
+  // Forgot password: emails a code, which /reset takes together with the new password.
+  app.post(
+    '/v1/auth/password/forgot',
+    {
+      config: perIp('password-forgot', 15),
+      schema: { body: z.object({ email: emailField }), response: { 200: codeSentResponse } },
+    },
+    async (request) => {
+      if (!passwordReset || !login?.mailer) throw new AppError(404, 'NOT_FOUND', 'Route not found');
+      const email = request.body.email;
+      return emailStaffCode(
+        request.log,
+        { secret: login.secret, mailer: login.mailer },
+        { email, target: resetTarget(email), mail: passwordResetEmail },
+      );
+    },
+  );
+
+  app.post(
+    '/v1/auth/password/reset',
+    {
+      config: perIp('password-reset', 40),
+      schema: {
+        body: z.object({
+          email: emailField,
+          code: z.string().max(10),
+          // Supabase (bcrypt) takes at most 72 bytes.
+          password: z
+            .string()
+            .min(8, 'Use at least 8 characters')
+            .refine((value) => Buffer.byteLength(value) <= 72, 'Use at most 72 characters'),
+        }),
+        response: { 200: z.object({ ok: z.literal(true) }) },
+      },
+    },
+    async (request) => {
+      if (!login || !passwordReset || !provisionAuthUser || !setStaffPassword) {
+        throw new AppError(404, 'NOT_FOUND', 'Route not found');
       }
-      const [teacher] = await db.select().from(teachers).where(eq(sql`lower(${teachers.email})`, email));
-      if (!teacher || teacher.status !== 'active') throw notStaff();
-      const profile = await ensureTeacherLogin(db, teacher, provisionAuthUser);
-      if (!profile || profile.status === 'blocked') throw notStaff();
-      return issue(login.auth, profile, STAFF_TOKEN_TTL_SECONDS);
+      const { email, code, password } = request.body;
+      const check = await useLoginCode(db, login.secret, { purpose: 'staff', target: resetTarget(email), code });
+      if (check !== 'ok') throw codeError(check);
+      const profile = await staffProfile(email, provisionAuthUser);
+      await setStaffPassword(profile.id, { email, password });
+      request.log.info({ profileId: profile.id }, 'Staff password reset');
+      return { ok: true as const };
     },
   );
 

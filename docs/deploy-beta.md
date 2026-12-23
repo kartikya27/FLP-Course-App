@@ -286,11 +286,30 @@ With email on:
 - Students get a receipt after paying, if they added an email to their profile.
 - Teachers get a welcome email when the admin adds them.
 
+### Step 4b: Gmail as the second email sender
+
+When one email provider fails, the API sends the same email through the other.
+1. Use a Gmail or Google Workspace mailbox for sending. Turn on **2-Step Verification**: Google Account → Security.
+2. Google Account → Security → 2-Step Verification → **App passwords** → create one named "FLP". Google refuses the normal password for SMTP.
+3. On the API server set `GMAIL_SMTP_USER` (the mailbox address) and `GMAIL_SMTP_APP_PASSWORD` (the 16 letters; spaces don't matter), then redeploy.
+4. `MAIL_PROVIDERS` is the order to try them in, `zoho,gmail` by default. While Zoho is failing, `gmail,zoho` avoids waiting for it on every email.
+5. If the test says the connection timed out, the host may block port 465: set `GMAIL_SMTP_PORT=587`.
+
+Emails sent this way come from the Gmail address itself, not `MAIL_FROM_ADDRESS`. Gmail also limits how many emails a mailbox may send per day, so keep it as the backup.
+
+Check both in the admin panel → **Settings → Login messages → Send test**: each provider is tested apart and shows its own error.
+
+### Forgot password (admins and teachers)
+
+The admin panel's login page has **Forgot password?**. It emails a 6-digit code (same limits as login codes), then the person chooses a new password, which is saved in Supabase. It needs a working email provider, `AUTH_TOKEN_SECRET`, `SUPABASE_SERVICE_ROLE_KEY` and a hosted Supabase database; on a local database it's off. No migration is needed.
+
+While `DEMO_ADMIN_PASSWORD` or `DEMO_TEACHER_PASSWORD` is set, that shared password **also** keeps working after a reset. Remove them for a reset to lock the old one out.
+
 ### Step 5: check
 
 Restart the API. The start-up log line "Services" shows, for example:
 - `loginCodes: "meta-whatsapp → zoho-sms"`
-- `email: "zoho-email"`
+- `email: "zoho-email → gmail-smtp"`
 
 Then log in from the app with a real number. If a code doesn't arrive, the API log says which provider refused it and why ("Login code not sent").
 

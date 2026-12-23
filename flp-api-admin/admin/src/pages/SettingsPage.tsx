@@ -122,6 +122,8 @@ function PasswordCard() {
 interface MessagingSetup {
   otpChannels: { provider: string; channel: 'whatsapp' | 'sms' }[]
   email: string | null
+  // Missing on an older API.
+  emailProviders?: string[]
 }
 
 interface MessagingResult {
@@ -136,6 +138,7 @@ const providerNames: Record<string, string> = {
   'zoho-whatsapp': 'WhatsApp (Zoho)',
   'zoho-sms': 'SMS (Zoho)',
   'zoho-email': 'Email (Zoho)',
+  'gmail-smtp': 'Email (Gmail)',
 }
 const providerName = (provider: string) => providerNames[provider] ?? provider
 
@@ -167,13 +170,14 @@ function MessagingCard() {
   }
 
   const on = setup.data
+  const emails = on?.emailProviders ?? (on?.email ? [on.email] : [])
   const summary = !on
     ? setup.isError
       ? 'Could not read the server settings.'
       : 'Reading the server settings…'
     : [
         on.otpChannels.length ? `Login codes: ${on.otpChannels.map((c) => providerName(c.provider)).join(', then ')}.` : 'Login codes: no WhatsApp or SMS settings yet.',
-        on.email ? `Email: ${providerName(on.email)}.` : 'Email: not set up yet.',
+        emails.length ? `Email: ${emails.map(providerName).join(', then ')}.` : 'Email: not set up yet.',
       ].join(' ')
 
   return (
@@ -188,7 +192,7 @@ function MessagingCard() {
             <Field id="test-phone" label="Your mobile number" hint="Gets a test code on each WhatsApp/SMS provider.">
               <Input id="test-phone" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" maxLength={16} placeholder="98765 43210" />
             </Field>
-            <Field id="test-email" label="Your email" hint="Gets a test email.">
+            <Field id="test-email" label="Your email" hint="Gets a test from each email provider.">
               <Input id="test-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={200} placeholder="you@example.com" />
             </Field>
           </div>

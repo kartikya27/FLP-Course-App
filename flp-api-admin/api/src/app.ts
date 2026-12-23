@@ -24,7 +24,7 @@ import type { Mailer } from './modules/messaging/messaging.js';
 import type { QuizAi } from './modules/quiz/quiz-ai.js';
 import { quizRoutes } from './modules/quiz/quiz.routes.js';
 import { messagingTestRoutes } from './modules/messaging/messaging-test.routes.js';
-import type { DeleteAuthUser, ProvisionAuthUser } from './modules/auth/demo-auth.js';
+import type { DeleteAuthUser, ProvisionAuthUser, SetStaffPassword } from './modules/auth/demo-auth.js';
 import { adminDeleteRoutes } from './modules/admin/delete.admin.routes.js';
 import { attendanceRoutes } from './modules/attendance/attendance.routes.js';
 import { catalogRoutes } from './modules/catalog/catalog.routes.js';
@@ -65,7 +65,7 @@ export interface BuildAppOptions {
   // Login codes the API sends itself (WhatsApp, SMS, email); omitted until AUTH_TOKEN_SECRET and
   // a channel are configured.
   login?: CodeLogin;
-  // Transactional email (Zoho CPaaS): receipts and teacher welcome emails; omitted until configured.
+  // Transactional email (Zoho CPaaS and/or Gmail): receipts and teacher welcome emails; omitted until configured.
   mailer?: Mailer;
   // The admin panel's address, for links in emails.
   adminPanelUrl?: string;
@@ -75,6 +75,8 @@ export interface BuildAppOptions {
   quizAi?: QuizAi;
   // Creates auth users for demo logins and admin-added students; omitted when it can't (503).
   provisionAuthUser?: ProvisionAuthUser;
+  // Sets a staff password after an emailed reset code; omitted when it can't (no "Forgot password").
+  setStaffPassword?: SetStaffPassword;
   // Removes logins when an admin deletes a student or teacher; omitted when it can't (503).
   deleteAuthUser?: DeleteAuthUser;
   // Bunny Stream: direct lesson uploads from the admin panel; omitted until its keys are configured.
@@ -104,7 +106,7 @@ declare module 'fastify' {
   interface FastifyInstance {
     // Saves notifications for the app and pushes them to phones.
     notifier: Notifier;
-    // Sends email; null until Zoho CPaaS email is configured.
+    // Sends email; null until Zoho CPaaS or Gmail is configured.
     mailer: Mailer | null;
     adminPanelUrl: string | null;
   }
@@ -144,7 +146,7 @@ export async function buildApp(opts: BuildAppOptions) {
   app.decorate('adminPanelUrl', opts.adminPanelUrl ?? null);
 
   await app.register(healthRoutes);
-  await app.register(authRoutes, { db: opts.db, demo: opts.demo, login: opts.login, provisionAuthUser: opts.provisionAuthUser });
+  await app.register(authRoutes, { db: opts.db, demo: opts.demo, login: opts.login, provisionAuthUser: opts.provisionAuthUser, setStaffPassword: opts.setStaffPassword });
   await app.register(appConfigRoutes, { config: opts.appConfig });
   await app.register(meRoutes, { db: opts.db, deleteAuthUser: opts.deleteAuthUser });
   await app.register(catalogRoutes, { db: opts.db });

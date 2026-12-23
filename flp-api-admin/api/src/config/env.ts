@@ -108,6 +108,20 @@ const envSchema = z
     // domain verified in Zoho CPaaS.
     ZOHO_EMAIL_API_KEY: optional(z.string()),
     MAIL_FROM_ADDRESS: optional(z.email()),
+    // Email through a Gmail or Google Workspace mailbox, with a Google App password (not the normal
+    // one). Port 587 is for hosts that block 465.
+    GMAIL_SMTP_USER: optional(z.email()),
+    GMAIL_SMTP_APP_PASSWORD: optional(z.string()),
+    GMAIL_SMTP_PORT: z.preprocess(blankToUndefined, z.enum(['465', '587'], 'GMAIL_SMTP_PORT is 465 or 587').default('465')),
+    // Which email provider is tried first; when it fails, the next one sends. One left out is off.
+    MAIL_PROVIDERS: z.preprocess(
+      blankToUndefined,
+      z
+        .string()
+        .default('zoho,gmail')
+        .transform((value) => value.split(',').map((c) => c.trim().toLowerCase()).filter(Boolean))
+        .pipe(z.array(z.enum(['zoho', 'gmail'], 'MAIL_PROVIDERS takes zoho and/or gmail, e.g. zoho,gmail'))),
+    ),
     MAIL_FROM_NAME: z.preprocess(blankToUndefined, z.string().default('FLP Worldwide')),
     // The admin panel's address, for links in emails (defaults to the first CORS origin).
     ADMIN_PANEL_URL: optional(z.url()),
@@ -189,11 +203,14 @@ const envSchema = z
     allOrNone(['ZOHO_SMS_API_KEY', 'ZOHO_SMS_SENDER_KEY', 'ZOHO_SMS_OTP_TEMPLATE'], 'Zoho SMS');
     allOrNone(['ZOHO_WHATSAPP_API_KEY', 'ZOHO_WHATSAPP_FROM', 'ZOHO_WHATSAPP_OTP_TEMPLATE'], 'Zoho WhatsApp');
     allOrNone(['ZOHO_EMAIL_API_KEY', 'MAIL_FROM_ADDRESS'], 'Zoho email');
+    allOrNone(['GMAIL_SMTP_USER', 'GMAIL_SMTP_APP_PASSWORD'], 'Gmail');
     allOrNone(['REVIEW_PHONE', 'REVIEW_OTP_CODE'], 'Review login');
     if (env.REVIEW_PHONE && !env.AUTH_TOKEN_SECRET) {
       ctx.addIssue({ code: 'custom', path: ['AUTH_TOKEN_SECRET'], message: 'AUTH_TOKEN_SECRET is required for the review login' });
     }
-    const codeLogin = Boolean(env.WHATSAPP_ACCESS_TOKEN || env.ZOHO_SMS_API_KEY || env.ZOHO_WHATSAPP_API_KEY || env.ZOHO_EMAIL_API_KEY);
+    const codeLogin = Boolean(
+      env.WHATSAPP_ACCESS_TOKEN || env.ZOHO_SMS_API_KEY || env.ZOHO_WHATSAPP_API_KEY || env.ZOHO_EMAIL_API_KEY || env.GMAIL_SMTP_USER,
+    );
     if (codeLogin && !env.AUTH_TOKEN_SECRET) {
       ctx.addIssue({
         code: 'custom',

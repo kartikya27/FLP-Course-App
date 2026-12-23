@@ -139,6 +139,22 @@ export function authUserLookup(db: Db) {
   };
 }
 
+// Sets the password a staff member logs in with, after they proved the email is theirs.
+export type SetStaffPassword = (id: string, input: { email: string; password: string }) => Promise<void>;
+
+export function createSupabaseStaffPasswordSetter(supabase: SupabaseClient): SetStaffPassword {
+  return async (id, { email, password }) => {
+    // The email goes along because Supabase logs in by its own copy, which can differ from the
+    // one in the admin panel (e.g. after the admin changed a teacher's email).
+    const { error } = await supabase.auth.admin.updateUserById(id, { email, email_confirm: true, password });
+    if (!error) return;
+    if (error.code === 'weak_password') {
+      throw new AppError(400, 'WEAK_PASSWORD', 'That password is too easy to guess. Ask for a new code and choose a stronger one.');
+    }
+    throw new AppError(502, 'UPSTREAM_ERROR', 'Could not change the password. Please ask for a new code and try again.');
+  };
+}
+
 // Removes a login (and, through the foreign key, the person's profile and everything that cascades).
 // soft: the login stops working and its phone and email are freed, but the row stays, so the
 // profile and its payment records are kept (Supabase obfuscates the phone and email).
