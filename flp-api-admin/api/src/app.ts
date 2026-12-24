@@ -9,6 +9,7 @@ import {
 } from 'fastify-type-provider-zod';
 import type { Db } from './db/client.js';
 import { errorHandler, notFoundHandler } from './lib/errors.js';
+import type { IntegrationKey } from './lib/integration-keys.js';
 import type { TokenVerifier } from './lib/token-verifier.js';
 import { adminCategoriesRoutes } from './modules/admin/categories.admin.routes.js';
 import { adminVideoUploadRoutes } from './modules/admin/videos.admin.routes.js';
@@ -40,6 +41,7 @@ import { recordingsRoutes } from './modules/live/recordings.routes.js';
 import { ordersRoutes } from './modules/orders/orders.routes.js';
 import type { PaymentsProvider } from './modules/orders/razorpay.js';
 import { razorpayWebhookRoutes } from './modules/orders/webhook.routes.js';
+import { integrationRoutes } from './modules/integration/integration.routes.js';
 import { meRoutes } from './modules/me/me.routes.js';
 import { staffRoutes } from './modules/staff/staff.routes.js';
 import { batchesAdminRoutes } from './modules/batches/batches.admin.routes.js';
@@ -96,6 +98,8 @@ export interface BuildAppOptions {
   // Push notifications to phones; omitted until Firebase is configured (notifications are then
   // only listed in the app).
   push?: PushSender;
+  // Keys of external systems such as the LMS; without any, /v1/integration does not exist.
+  integrationKeys?: IntegrationKey[];
   logger?: FastifyServerOptions['logger'];
   corsOrigins?: string[];
   // Proxies in front of the API (request.ip then comes from X-Forwarded-For).
@@ -178,6 +182,7 @@ export async function buildApp(opts: BuildAppOptions) {
   await app.register(batchesStudentRoutes, { db: opts.db });
   await app.register(attendanceRoutes, { db: opts.db });
   await app.register(quizRoutes, { db: opts.db, ai: opts.quizAi });
+  await app.register(integrationRoutes, { db: opts.db, keys: opts.integrationKeys, provisionAuthUser: opts.provisionAuthUser });
   await app.register(messagingTestRoutes, { otpChannels: opts.login?.otpChannels ?? [], mailer: opts.login?.mailer ?? opts.mailer ?? null });
 
   return app;

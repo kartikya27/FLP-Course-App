@@ -137,6 +137,10 @@ Hosting:
   - Student: `PUT /v1/live-classes/:id/attendance-mode`.
   - `POST /v1/admin/batches/:id/members` takes `mode`.
 
+**2026-12-24: integration API for the LMS.**
+- `/v1/integration/*` lets an external system (the FLP LMS) manage courses, teacher logins and who has a course. See `docs/integration-api.md`.
+- Off until `INTEGRATION_KEY_HASHES` is set on the API server. No migration.
+
 **2026-11-28: logo, attendance export, AI chapter quizzes.**
 - **Logo:** the wordmark reads **WORLDWIDES** (app splash and screens, admin panel). The original letters were kept, an S drawn to match was added, and the ten letters span the same width under "FLP". App copy such as "FLP Worldwide" in text was not changed.
 - **Attendance export** (admin panel → Attendance → Export report, or Batch → Attendance tab): a CSV for a date range, either Detailed (one row per student per class) or Register (a column per class, with totals and %). Teachers get only their own classes and no phone numbers.

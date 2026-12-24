@@ -3,6 +3,7 @@ import { createRemoteJWKSet } from 'jose';
 import { buildApp } from './app.js';
 import { loadEnv, type Env } from './config/env.js';
 import { createDb, type Db } from './db/client.js';
+import { parseIntegrationKeys } from './lib/integration-keys.js';
 import { normalizeIndianPhone } from './lib/phone.js';
 import { createTokenVerifier } from './lib/token-verifier.js';
 import type { CodeLogin, DemoLogin } from './modules/auth/auth.routes.js';
@@ -187,6 +188,7 @@ const app = await buildApp({
   appConfig,
   quizAi,
   provisionAuthUser,
+  integrationKeys: env.INTEGRATION_KEY_HASHES ? parseIntegrationKeys(env.INTEGRATION_KEY_HASHES) : undefined,
   setStaffPassword: staffPasswordSetter(env),
   deleteAuthUser: authUserRemover(env, db),
   payments,
@@ -249,6 +251,7 @@ app.log.info(
     playback: env.BUNNY_STREAM_CDN_HOST ? 'bunny' : playback ? 'sample stream' : 'off',
     pdfStorage: Boolean(storage),
     pushNotifications: Boolean(push),
+    integration: Boolean(env.INTEGRATION_KEY_HASHES),
   },
   'Services',
 );

@@ -88,7 +88,7 @@ const lessonFields = {
   bunnyVideoId: z.string().trim().max(200).nullable(),
 };
 
-async function uniqueSlug(db: Db, base: string): Promise<string> {
+export async function uniqueSlug(db: Db, base: string): Promise<string> {
   const rows = await db
     .select({ slug: courses.slug })
     .from(courses)

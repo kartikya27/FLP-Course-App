@@ -138,6 +138,11 @@ const envSchema = z
     // key, staff write questions and mark answers themselves.
     ANTHROPIC_API_KEY: optional(z.string()),
     QUIZ_AI_MODEL: optional(z.string()),
+    // External systems such as the LMS that may use /v1/integration (docs/integration-api.md):
+    // name:hash, comma-separated, made with `npm run integration:key -w api`. Blank = off.
+    INTEGRATION_KEY_HASHES: optional(
+      z.string().regex(/^\s*[\w-]+:[0-9a-fA-F]{64}(\s*,\s*[\w-]+:[0-9a-fA-F]{64})*\s*$/, 'INTEGRATION_KEY_HASHES looks like lms:<64 hex characters>'),
+    ),
     // Played for every video lesson outside production until Bunny Stream is configured.
     SAMPLE_VIDEO_URL: z.url().default('https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8'),
   })
