@@ -1,7 +1,7 @@
 import { pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { authUsers } from 'drizzle-orm/supabase';
 
-export const profileRole = pgEnum('profile_role', ['student', 'admin']);
+export const profileRole = pgEnum('profile_role', ['student', 'admin', 'teacher']);
 export const profileStatus = pgEnum('profile_status', ['active', 'blocked']);
 
 export const profiles = pgTable('profiles', {

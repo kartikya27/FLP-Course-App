@@ -1,6 +1,6 @@
-import { buildApp, type App } from '../../src/app.js';
+import { buildApp, type App, type BuildAppOptions } from '../../src/app.js';
 import type { Db } from '../../src/db/client.js';
-import { createTokenVerifier, type TokenVerifier } from '../../src/lib/token-verifier.js';
+import { createTokenVerifier } from '../../src/lib/token-verifier.js';
 import { createTestDb } from '../setup/db.js';
 import { createTestKeys, TEST_ISSUER, type TestKeys } from './tokens.js';
 
@@ -11,11 +11,12 @@ export interface TestContext {
   close(): Promise<void>;
 }
 
-export async function createTestContext(opts: { verifyToken?: TokenVerifier } = {}): Promise<TestContext> {
+export async function createTestContext(opts: Partial<BuildAppOptions> = {}): Promise<TestContext> {
   const db = createTestDb();
   const keys = await createTestKeys();
   const app = await buildApp({
     db,
+    ...opts,
     verifyToken: opts.verifyToken ?? createTokenVerifier({ issuer: TEST_ISSUER, jwks: keys.jwks }),
   });
 

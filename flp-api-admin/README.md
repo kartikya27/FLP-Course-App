@@ -32,6 +32,10 @@ npm run build
 
 Design and plans live in `../docs/superpowers/`.
 
+## Connect an external system (LMS)
+
+See [docs/integration-api.md](../docs/integration-api.md).
+
 ## Database
 
 ```bash

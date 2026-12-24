@@ -8,6 +8,13 @@
       "when": 1792818723210,
       "tag": "0000_profiles",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798101853690,
+      "tag": "0001_courses_and_enrollments",
+      "breakpoints": true
     }
   ]
 }

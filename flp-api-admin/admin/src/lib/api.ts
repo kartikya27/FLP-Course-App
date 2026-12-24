@@ -2,7 +2,7 @@ import { supabase } from '@/lib/supabase'
 
 export interface ProfileDto {
   id: string
-  role: 'student' | 'admin'
+  role: 'student' | 'admin' | 'teacher'
   fullName: string | null
   phone: string | null
   email: string | null

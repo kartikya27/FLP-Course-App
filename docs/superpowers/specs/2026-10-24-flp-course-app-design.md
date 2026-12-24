@@ -26,7 +26,7 @@ Success for v1: a student installs the Android app, signs up with their phone, b
 | Manual access | Admin can add students and assign or revoke courses and live classes | User |
 | Auth | Supabase Auth: phone OTP for students, email + password for admins | Assumption (fits Supabase choice) |
 | ORM | Drizzle ORM + `postgres` (postgres.js) driver | Assumption (lightweight, fast, typed) |
-| Roles | Two roles: `student`, `admin`. No teacher accounts in v1; the instructor is a name on the course or class, and teachers host from the FLP Zoom account. | Assumption |
+| Roles | Three roles: `student`, `teacher`, `admin`. Teachers log in to the app and see the courses they teach (changed 2026-12). The instructor shown to students stays a name on the course, and live classes are hosted from the FLP Zoom account. | Changed |
 
 ## 3. Repository layout
 
@@ -127,7 +127,7 @@ All tables use `uuid` primary keys (`gen_random_uuid()`), `timestamptz` in UTC, 
 
 | Table | Key columns |
 |---|---|
-| `profiles` | `id` (= `auth.users.id`), `role` (`student`/`admin`), `full_name`, `phone` (unique, nullable), `email` (nullable), `status` (`active`/`blocked`) |
+| `profiles` | `id` (= `auth.users.id`), `role` (`student`/`teacher`/`admin`), `full_name`, `phone` (unique, nullable), `email` (nullable), `status` (`active`/`blocked`) |
 | `categories` | `name`, `slug` (unique), `sort_order` |
 | `courses` | `category_id`, `title`, `slug` (unique), `short_description`, `description`, `thumbnail_url`, `instructor_name`, `price_paise` (≥ 0), `validity_days` (nullable), `status` (`draft`/`published`/`archived`), `published_at` |
 | `course_sections` | `course_id` (cascade), `title`, `sort_order` |
@@ -135,7 +135,7 @@ All tables use `uuid` primary keys (`gen_random_uuid()`), `timestamptz` in UTC, 
 | `live_classes` | `course_id` (nullable), `title`, `description`, `instructor_name`, `starts_at`, `duration_minutes`, `price_paise` (required when `course_id` is null), `zoom_meeting_id`, `zoom_passcode`, `status` (`scheduled`/`live`/`ended`/`cancelled`) |
 | `orders` | `user_id`, `course_id` / `live_class_id` (exactly one set), `amount_paise`, `currency`, `status` (`created`/`paid`/`failed`/`refunded`), `razorpay_order_id` (unique), `paid_at` |
 | `payments` | `order_id`, `razorpay_payment_id` (unique), `status` (`captured`/`failed`/`refunded`), `method`, `raw` (jsonb) |
-| `enrollments` | `user_id`, `course_id` / `live_class_id` (exactly one set), `source` (`purchase`/`admin_assigned`), `order_id`, `granted_by`, `status` (`active`/`revoked`), `starts_at`, `expires_at`. Partial unique indexes on (`user_id`, `course_id`) and (`user_id`, `live_class_id`) where `status = 'active'`. |
+| `enrollments` | `user_id`, `course_id` / `live_class_id` (exactly one set), `source` (`purchase`/`admin_assigned`/`lms_assigned`), `order_id`, `granted_by`, `status` (`active`/`revoked`), `starts_at`, `expires_at`. Partial unique indexes on (`user_id`, `course_id`) and (`user_id`, `live_class_id`) where `status = 'active'`. |
 | `lesson_progress` | PK (`user_id`, `lesson_id`), `position_seconds`, `completed_at` |
 | `device_tokens` | `user_id`, `fcm_token` (unique), `platform` (`android`/`ios`), `last_seen_at` |
 | `admin_audit_log` | `admin_id`, `action`, `entity_type`, `entity_id`, `details` (jsonb) |
@@ -158,6 +158,8 @@ All routes are under `/v1` except `/health`. Errors use one shape: `{ "error": {
 
 **Webhooks (signature-verified, no login)**
 - `POST /v1/webhooks/razorpay`
+
+**Integration (server-to-server key)** under `/v1/integration`: courses, teachers and students managed by an external system such as the LMS. See [docs/integration-api.md](../../integration-api.md).
 
 **Admin (role `admin`)** under `/v1/admin`
 - `GET /dashboard`

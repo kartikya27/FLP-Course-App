@@ -9,7 +9,7 @@ const REQUEST_TIMEOUT_MS = 15_000;
 
 export interface ProfileDto {
   id: string;
-  role: 'student' | 'admin';
+  role: 'student' | 'admin' | 'teacher';
   fullName: string | null;
   phone: string | null;
   email: string | null;
