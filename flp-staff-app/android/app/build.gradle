@@ -1,0 +1,77 @@
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.facebook.react"
+
+react {
+    autolinkLibrariesWithApp()
+}
+
+/**
+ * The release key. Android only installs an update signed with the same key as the installed app,
+ * so keep it safe. It never goes in this (public) repo: FLP_STAFF_SIGNING_PROPERTIES in
+ * ~/.gradle/gradle.properties points at a keystore.properties file (storeFile, keyAlias,
+ * storePassword, keyPassword) kept next to the keystore. Release builds stop without it.
+ */
+def signingPath = findProperty('FLP_STAFF_SIGNING_PROPERTIES')
+def signing = null
+if (signingPath && new File(signingPath).exists()) {
+    def propsFile = new File(signingPath)
+    def props = new Properties()
+    propsFile.withInputStream { props.load(it) }
+    signing = [props: props, file: new File(propsFile.parentFile, props.getProperty('storeFile'))]
+} else if (gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }) {
+    throw new GradleException('No release key: set FLP_STAFF_SIGNING_PROPERTIES in ~/.gradle/gradle.properties (see README.md)')
+}
+
+android {
+    ndkVersion rootProject.ext.ndkVersion
+    buildToolsVersion rootProject.ext.buildToolsVersion
+    compileSdk rootProject.ext.compileSdkVersion
+
+    namespace "com.flpworldwide.staff"
+    defaultConfig {
+        applicationId "com.flpworldwide.staff"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        // Raise both for every APK that is handed out.
+        versionCode 1
+        versionName "1.0.0"
+    }
+    // An APK sent by WhatsApp or a link is smaller with compressed native libraries.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+    signingConfigs {
+        debug {
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+        if (signing) {
+            release {
+                storeFile signing.file
+                storePassword signing.props.getProperty('storePassword')
+                keyAlias signing.props.getProperty('keyAlias')
+                keyPassword signing.props.getProperty('keyPassword')
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
+        release {
+            signingConfig signing ? signingConfigs.release : null
+            minifyEnabled false
+        }
+    }
+}
+
+dependencies {
+    // The version of react-native is set by the React Native Gradle Plugin
+    implementation("com.facebook.react:react-android")
+    implementation("com.facebook.react:hermes-android")
+}
