@@ -53,8 +53,8 @@ describe('apiFetch', () => {
     );
 
     const result = apiFetch('/v1/me').catch((e: unknown) => e);
-    await Promise.resolve();
-    await Promise.resolve();
+    // Let the request start (reading the login takes a few async steps).
+    for (let i = 0; i < 10; i++) await Promise.resolve();
     jest.advanceTimersByTime(15_000);
 
     const error = await result;

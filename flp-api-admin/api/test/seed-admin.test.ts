@@ -15,14 +15,39 @@ describe('seedAdmin', () => {
 
   it('creates the auth user and gives the profile the admin role', async () => {
     const created: Array<{ email: string; password: string }> = [];
-    const createUser = async (email: string, password: string) => {
+    const upsertUser = async (email: string, password: string) => {
       created.push({ email, password });
-      return { id: await createAuthUser(db) };
+      return { id: await createAuthUser(db), created: true };
     };
 
-    const profile = await seedAdmin(db, createUser, { email: 'owner@flp.example', password: 's3cret-pass' });
+    const profile = await seedAdmin(db, upsertUser, { email: 'Owner@FLP.example ', password: 's3cret-pass' });
 
     expect(created).toEqual([{ email: 'owner@flp.example', password: 's3cret-pass' }]);
-    expect(profile).toMatchObject({ role: 'admin', status: 'active', email: 'owner@flp.example' });
+    expect(profile).toMatchObject({ role: 'admin', status: 'active', email: 'owner@flp.example', fullName: 'FLP Admin' });
+  });
+
+  it('runs again for the same email: same account, new password, still admin', async () => {
+    const id = await createAuthUser(db);
+    const passwords: string[] = [];
+    const upsertUser = async (_email: string, password: string) => {
+      passwords.push(password);
+      return { id, created: passwords.length === 1 };
+    };
+
+    await seedAdmin(db, upsertUser, { email: 'owner@flp.example', password: 'first-pass' });
+    const again = await seedAdmin(db, upsertUser, { email: 'owner@flp.example', password: 'second-pass' });
+
+    expect(passwords).toEqual(['first-pass', 'second-pass']);
+    expect(again).toMatchObject({ id, role: 'admin' });
+  });
+
+  it('refuses a short password before touching any account', async () => {
+    const upsertUser = async () => {
+      throw new Error('should not be called');
+    };
+
+    await expect(seedAdmin(db, upsertUser, { email: 'owner@flp.example', password: 'short' })).rejects.toThrow(
+      /at least 8 characters/,
+    );
   });
 });

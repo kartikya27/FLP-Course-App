@@ -60,4 +60,13 @@ describe('apiFetch', () => {
     expect(error).toBeInstanceOf(ApiError)
     expect(error).toMatchObject({ status: 502, code: 'HTTP_ERROR' })
   })
+
+  it('joins the address and path with one slash even when VITE_API_URL ends with "/"', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.test/')
+    fetchMock.mockResolvedValue(jsonResponse(200, { ok: true }))
+
+    await apiFetch('/v1/me')
+
+    expect(fetchMock.mock.calls[0]![0]).toBe('https://api.test/v1/me')
+  })
 })

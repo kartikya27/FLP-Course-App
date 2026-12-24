@@ -19,7 +19,8 @@ students in this app. The two stay separate products with their own databases an
    It prints the key once, and its hash.
 2. Add the hash to `INTEGRATION_KEY_HASHES` of the API (`name:hash`, several separated by commas)
    and restart it. The key itself is not stored here.
-3. Set `SUPABASE_SERVICE_ROLE_KEY`. Without it, only people who already have a login can be added.
+3. `SUPABASE_SERVICE_ROLE_KEY` must be set (it is on the live server). Without it, only people who
+   already have a login can be added.
 4. In the LMS, as super admin: **Schools & Coaching → Course app**. Enter the address of this API
    (without `/v1`) and the key.
 
@@ -32,25 +33,28 @@ web page.
 - Base path `/v1/integration`, JSON, header `Authorization: Bearer <key>`. Without a configured key,
   the routes do not exist.
 - Errors: `{ "error": { "code": "…", "message": "…" } }`.
-- People are identified by mobile number in the form `+919876543210`. They log in with an OTP; there
-  are no passwords to hand out.
-- Only students with source `lms_assigned` can be removed. Purchases and access given by this app's
-  own admin are never touched.
+- Students are identified by their Indian mobile number and log in to the app with a code.
+- Teachers are identified by their email. They log in to the teacher panel with it (email code or
+  "Forgot password?") and get the welcome email when they are new.
+- A course has one teacher. With a teacher, the instructor name shown is the teacher's.
+- Only students with source `lms_assigned` can be removed. Purchases and access given in the admin
+  panel are never touched. (In the database such access is `admin_assigned`; the `enrollment.create`
+  entry in `admin_audit_log` with a `client` marks it.)
+- Everything done here is in `admin_audit_log`, without an admin and with `details.client`.
 
 ## Endpoints
 
 | Method and path | Body | Answer |
 |---|---|---|
 | `GET /ping` | | `{ app, client, canCreateLogins }` |
-| `GET /teachers` | | `{ items: [person] }` |
-| `POST /teachers` | `{ phone, fullName }` | the person, now with role `teacher` |
-| `DELETE /teachers/:id` | | role back to `student`, removed from their courses |
-| `GET /courses` | | `{ items: [course] }` with `studentsCount` and `teachers` |
-| `POST /courses` | course fields, `title` required | the course |
+| `GET /teachers` | | `{ items: [{ id, fullName, email, phone }] }`, active teachers |
+| `POST /teachers` | `{ email, fullName, phone? }` | the teacher; an existing one is activated, not changed |
+| `DELETE /teachers/:id` | | sets the teacher inactive: no login, history stays |
+| `GET /courses` | | `{ items: [course] }` with `studentsCount` and `teacher` (`{ id, fullName }` or null) |
+| `POST /courses` | course fields, `title` and `instructorName` required | the course |
 | `PATCH /courses/:id` | the fields to change | the course |
-| `PUT /courses/:id/teachers/:userId` | | |
-| `DELETE /courses/:id/teachers/:userId` | | |
-| `GET /courses/:id/students` | | `{ items: [person + source, startsAt, expiresAt] }` |
+| `PUT /courses/:id/teacher` | `{ teacherId }`, null for none | |
+| `GET /courses/:id/students` | | `{ items: [{ id, fullName, phone, source, startsAt, expiresAt }] }` |
 | `POST /courses/:id/students` | `{ students: [{ phone, fullName }] }`, at most 50 | `{ results: [{ phone, id, result, message }] }` with `added`, `already_added` or `failed` |
 | `DELETE /courses/:id/students/:userId` | | |
 

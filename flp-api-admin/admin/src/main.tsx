@@ -1,20 +1,21 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { createBrowserRouter, RouterProvider } from 'react-router'
-import { AuthProvider } from '@/auth/AuthProvider'
-import { appRoutes } from '@/routes'
+import { missingSettings } from '@/lib/config'
+import { SetupNeeded } from '@/SetupNeeded'
 import './index.css'
 
-const queryClient = new QueryClient()
-const router = createBrowserRouter(appRoutes)
+const root = createRoot(document.getElementById('root')!)
+const missing = missingSettings()
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <RouterProvider router={router} />
-      </AuthProvider>
-    </QueryClientProvider>
-  </StrictMode>,
-)
+if (missing.length) {
+  root.render(<SetupNeeded missing={missing} />)
+} else {
+  // Loaded only once the settings exist: the Supabase client can't start without them.
+  void import('./AppRoot').then(({ AppRoot }) =>
+    root.render(
+      <StrictMode>
+        <AppRoot />
+      </StrictMode>,
+    ),
+  )
+}

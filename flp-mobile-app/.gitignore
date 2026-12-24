@@ -73,3 +73,7 @@ yarn-error.log
 !.yarn/releases
 !.yarn/sdks
 !.yarn/versions
+
+# Firebase app config (push notifications); each environment adds its own.
+android/app/google-services.json
+ios/GoogleService-Info.plist

@@ -1,19 +1,26 @@
-import { and, asc, eq } from 'drizzle-orm';
-import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { desc, eq, sql } from 'drizzle-orm';
+import type { FastifyPluginAsyncZod, ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
-import { courseTeachers, profiles, type Course, type Profile } from '../../db/schema/index.js';
+import { courses, enrollments, teachers, type Course, type Teacher } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
 import { findIntegrationClient, type IntegrationKey } from '../../lib/integration-keys.js';
-import { createCourse, getCourse, listCoursesWithCounts, updateCourse } from '../courses/courses.repo.js';
-import { enroll, listCourseStudents, revoke } from './enrollments.service.js';
+import { slugify } from '../../lib/slug.js';
+import { uniqueSlug } from '../admin/courses.admin.routes.js';
+import type { ProvisionAuthUser } from '../auth/demo-auth.js';
+import { teacherWelcomeEmail } from '../messaging/emails.js';
+import { emailQuietly } from '../messaging/messaging.js';
+import { assignableTeacher } from '../teachers/teachers.repo.js';
 import {
-  ensurePerson,
-  getTeacher,
-  listTeachers,
+  activeTeachers,
+  courseStudents,
+  findCourse,
+  giveCourse,
+  giveTeacherAccess,
+  recordClientAudit,
   removeTeacherAccess,
-  type CreatePhoneUser,
-} from './people.service.js';
+  takeCourse,
+} from './integration.service.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -21,66 +28,75 @@ declare module 'fastify' {
   }
 }
 
-const personInput = z.object({
-  phone: z.string().regex(/^\+[1-9]\d{7,14}$/, 'Phone must look like +919876543210'),
-  fullName: z.string().trim().min(1, 'Name is required').max(80, 'Name can have at most 80 characters'),
-});
+const fullName = z.string().trim().min(2, 'Enter the full name').transform((name) => name.slice(0, 80));
 
-const personDto = z.object({
-  id: z.uuid(),
-  fullName: z.string().nullable(),
-  phone: z.string().nullable(),
-  role: z.enum(['student', 'admin', 'teacher']),
-  status: z.enum(['active', 'blocked']),
-});
+const teacherDto = z.object({ id: z.uuid(), fullName: z.string(), email: z.string().nullable(), phone: z.string().nullable() });
+const toTeacher = (t: Teacher) => ({ id: t.id, fullName: t.fullName, email: t.email, phone: t.phone });
 
+const text = (max: number) => z.string().trim().max(max).nullable();
+// The same limits as the admin panel.
 const courseFields = z.object({
-  title: z.string().trim().min(3, 'Title must have at least 3 characters').max(120),
-  shortDescription: z.string().trim().max(200).nullable(),
-  description: z.string().trim().max(10_000).nullable(),
-  thumbnailUrl: z.url({ protocol: /^https$/, error: 'Thumbnail must be an https link' }).nullable(),
-  instructorName: z.string().trim().max(80).nullable(),
-  pricePaise: z.int().min(0),
+  title: z.string().trim().min(3, 'Title must be 3–150 characters').max(150, 'Title must be 3–150 characters'),
+  shortDescription: text(300),
+  description: text(10_000),
+  thumbnailUrl: z.url({ protocol: /^https$/, error: 'The picture must be an https link' }).nullable(),
+  instructorName: z.string().trim().min(2, 'Instructor name is required').max(100),
+  pricePaise: z.int().min(0, 'Price cannot be negative').max(10_000_000, 'The price can be at most ₹1,00,000'),
   validityDays: z.int().min(1).max(3650).nullable(),
   status: z.enum(['draft', 'published', 'archived']),
 });
 
-const courseDto = courseFields.extend({
+const courseDto = z.object({
   id: z.uuid(),
   title: z.string(),
   slug: z.string(),
-  shortDescription: z.string().nullable(),
-  description: z.string().nullable(),
+  shortDescription: z.string(),
+  description: z.string(),
   thumbnailUrl: z.string().nullable(),
-  instructorName: z.string().nullable(),
-  createdAt: z.string(),
+  instructorName: z.string(),
+  pricePaise: z.number().int(),
+  validityDays: z.number().int().nullable(),
+  status: z.enum(['draft', 'published', 'archived']),
+});
+const toCourse = (c: Course) => ({
+  id: c.id,
+  title: c.title,
+  slug: c.slug,
+  shortDescription: c.shortDescription,
+  description: c.description,
+  thumbnailUrl: c.thumbnailUrl,
+  instructorName: c.instructorName,
+  pricePaise: c.pricePaise,
+  validityDays: c.validityDays,
+  status: c.status,
 });
 
-function toPerson(p: Profile): z.infer<typeof personDto> {
-  return { id: p.id, fullName: p.fullName, phone: p.phone, role: p.role, status: p.status };
+// An emptied text is '' in the database, not null.
+function courseValues({ shortDescription, description, ...rest }: Partial<z.infer<typeof courseFields>>) {
+  return {
+    ...rest,
+    ...(shortDescription !== undefined ? { shortDescription: shortDescription ?? '' } : {}),
+    ...(description !== undefined ? { description: description ?? '' } : {}),
+  };
 }
 
-function toCourse(c: Course): z.infer<typeof courseDto> {
-  const { publishedAt: _published, updatedAt: _updated, createdAt, ...rest } = c;
-  return { ...rest, createdAt: createdAt.toISOString() };
-}
-
-const idParams = z.object({ id: z.uuid() });
-const courseUserParams = z.object({ id: z.uuid(), userId: z.uuid() });
-const done = z.object({ ok: z.literal(true) });
+const id = z.object({ id: z.uuid() });
+const ok = { 200: z.object({ ok: z.literal(true) }) };
 
 /**
- * Server-to-server API for external systems such as the LMS. See docs/integration-api.md.
- * The caller proves itself with an API key; no user of the app is involved.
+ * Server-to-server API for an external system such as the LMS: docs/integration-api.md.
+ * The caller proves itself with a key; no user of the app is involved. Off without keys.
  */
 export const integrationRoutes: FastifyPluginAsyncZod<{
   db: Db;
-  keys: IntegrationKey[];
-  createPhoneUser?: CreatePhoneUser;
-}> = async (root, { db, keys, createPhoneUser }) => {
+  keys?: IntegrationKey[];
+  provisionAuthUser?: ProvisionAuthUser;
+}> = async (root, { db, keys = [], provisionAuthUser }) => {
+  if (keys.length === 0) return;
+
   await root.register(
     async (instance) => {
-      const app = instance.withTypeProvider<import('fastify-type-provider-zod').ZodTypeProvider>();
+      const app = instance.withTypeProvider<ZodTypeProvider>();
       app.decorateRequest('integrationClient', '');
 
       app.addHook('onRequest', async (request) => {
@@ -97,31 +113,54 @@ export const integrationRoutes: FastifyPluginAsyncZod<{
         async (request) => ({
           app: 'FLP Course App',
           client: request.integrationClient,
-          canCreateLogins: Boolean(createPhoneUser),
+          canCreateLogins: Boolean(provisionAuthUser),
         }),
       );
 
-      // --- Teachers ---
-      app.get(
-        '/teachers',
-        { schema: { response: { 200: z.object({ items: z.array(personDto) }) } } },
-        async () => ({ items: (await listTeachers(db)).map(toPerson) }),
-      );
+      // --- Teachers: they log in to the teacher panel with their email ---
+      app.get('/teachers', { schema: { response: { 200: z.object({ items: z.array(teacherDto) }) } } }, async () => ({
+        items: (await activeTeachers(db)).map(toTeacher),
+      }));
 
       app.post(
         '/teachers',
-        { schema: { body: personInput, response: { 200: personDto } } },
-        async (request) => toPerson(await ensurePerson(db, request.body, 'teacher', createPhoneUser)),
-      );
-
-      app.delete(
-        '/teachers/:id',
-        { schema: { params: idParams, response: { 200: done } } },
+        {
+          schema: {
+            body: z.object({
+              email: z.email('Enter a valid email').trim().toLowerCase(),
+              fullName,
+              phone: z.string().max(20).nullable().optional(),
+            }),
+            response: { 200: teacherDto },
+          },
+        },
         async (request) => {
-          await removeTeacherAccess(db, request.params.id);
-          return { ok: true as const };
+          const { teacher, created } = await giveTeacherAccess(db, request.body, provisionAuthUser);
+          await recordClientAudit(db, request.integrationClient, {
+            action: created ? 'teacher.create' : 'teacher.activate',
+            entityType: 'teacher',
+            entityId: teacher.id,
+          });
+          if (created) {
+            void emailQuietly(
+              app.mailer,
+              request.log,
+              teacherWelcomeEmail({ to: request.body.email, name: teacher.fullName, loginUrl: app.adminPanelUrl ?? undefined }),
+            );
+          }
+          return toTeacher(teacher);
         },
       );
+
+      app.delete('/teachers/:id', { schema: { params: id, response: ok } }, async (request) => {
+        await removeTeacherAccess(db, request.params.id);
+        await recordClientAudit(db, request.integrationClient, {
+          action: 'teacher.deactivate',
+          entityType: 'teacher',
+          entityId: request.params.id,
+        });
+        return { ok: true as const };
+      });
 
       // --- Courses ---
       app.get(
@@ -133,7 +172,7 @@ export const integrationRoutes: FastifyPluginAsyncZod<{
                 items: z.array(
                   courseDto.extend({
                     studentsCount: z.number().int(),
-                    teachers: z.array(z.object({ id: z.uuid(), fullName: z.string().nullable() })),
+                    teacher: z.object({ id: z.uuid(), fullName: z.string() }).nullable(),
                   }),
                 ),
               }),
@@ -141,21 +180,21 @@ export const integrationRoutes: FastifyPluginAsyncZod<{
           },
         },
         async () => {
-          const [list, teachers] = await Promise.all([
-            listCoursesWithCounts(db),
-            db
-              .select({ courseId: courseTeachers.courseId, id: profiles.id, fullName: profiles.fullName })
-              .from(courseTeachers)
-              .innerJoin(profiles, eq(profiles.id, courseTeachers.userId))
-              .orderBy(asc(profiles.fullName)),
-          ]);
+          const rows = await db
+            .select({
+              course: courses,
+              teacher: teachers,
+              studentsCount: sql<number>`(select count(distinct e.user_id)::int from ${enrollments} e where e.course_id = "courses"."id"
+                and e.status = 'active' and (e.expires_at is null or e.expires_at > now()))`,
+            })
+            .from(courses)
+            .leftJoin(teachers, eq(teachers.id, courses.teacherId))
+            .orderBy(desc(courses.createdAt), courses.id);
           return {
-            items: list.map(({ studentsCount, ...course }) => ({
+            items: rows.map(({ course, teacher, studentsCount }) => ({
               ...toCourse(course),
               studentsCount,
-              teachers: teachers
-                .filter((t) => t.courseId === course.id)
-                .map(({ id, fullName }) => ({ id, fullName })),
+              teacher: teacher ? { id: teacher.id, fullName: teacher.fullName } : null,
             })),
           };
         },
@@ -165,52 +204,91 @@ export const integrationRoutes: FastifyPluginAsyncZod<{
         '/courses',
         {
           schema: {
-            body: courseFields.partial().required({ title: true }),
+            body: courseFields.partial().required({ title: true, instructorName: true }),
             response: { 201: courseDto },
           },
         },
-        async (request, reply) => reply.status(201).send(toCourse(await createCourse(db, request.body))),
+        async (request, reply) => {
+          const { title, instructorName, ...rest } = request.body;
+          const [course] = await db
+            .insert(courses)
+            .values({
+              pricePaise: 0,
+              ...courseValues(rest),
+              title,
+              instructorName,
+              slug: await uniqueSlug(db, slugify(title)),
+              publishedAt: rest.status === 'published' ? new Date() : null,
+            })
+            .returning();
+          await recordClientAudit(db, request.integrationClient, {
+            action: 'course.create',
+            entityType: 'course',
+            entityId: course!.id,
+            details: { title },
+          });
+          return reply.status(201).send(toCourse(course!));
+        },
       );
 
       app.patch(
         '/courses/:id',
-        { schema: { params: idParams, body: courseFields.partial(), response: { 200: courseDto } } },
-        async (request) => toCourse(await updateCourse(db, request.params.id, request.body)),
+        { schema: { params: id, body: courseFields.partial(), response: { 200: courseDto } } },
+        async (request) => {
+          const before = await findCourse(db, request.params.id);
+          const { instructorName, ...body } = request.body;
+          const [course] = await db
+            .update(courses)
+            .set({
+              ...courseValues(body),
+              // With a teacher, the name shown is the teacher's.
+              ...(instructorName && !before.teacherId ? { instructorName } : {}),
+              ...(body.status === 'published' && !before.publishedAt ? { publishedAt: new Date() } : {}),
+              updatedAt: sql`now()`,
+            })
+            .where(eq(courses.id, before.id))
+            .returning();
+          await recordClientAudit(db, request.integrationClient, {
+            action: 'course.update',
+            entityType: 'course',
+            entityId: before.id,
+            details: request.body,
+          });
+          return toCourse(course!);
+        },
       );
 
+      // The course's teacher, or null for none.
       app.put(
-        '/courses/:id/teachers/:userId',
-        { schema: { params: courseUserParams, response: { 200: done } } },
+        '/courses/:id/teacher',
+        { schema: { params: id, body: z.object({ teacherId: z.uuid().nullable() }), response: ok } },
         async (request) => {
-          const course = await getCourse(db, request.params.id);
-          const teacher = await getTeacher(db, request.params.userId);
+          const course = await findCourse(db, request.params.id);
+          const teacher = request.body.teacherId ? await assignableTeacher(db, request.body.teacherId) : null;
           await db
-            .insert(courseTeachers)
-            .values({ courseId: course.id, userId: teacher.id })
-            .onConflictDoNothing();
+            .update(courses)
+            .set({
+              teacherId: teacher?.id ?? null,
+              ...(teacher ? { instructorName: teacher.fullName } : {}),
+              updatedAt: sql`now()`,
+            })
+            .where(eq(courses.id, course.id));
+          await recordClientAudit(db, request.integrationClient, {
+            action: 'course.update',
+            entityType: 'course',
+            entityId: course.id,
+            details: request.body,
+          });
           return { ok: true as const };
         },
       );
 
-      app.delete(
-        '/courses/:id/teachers/:userId',
-        { schema: { params: courseUserParams, response: { 200: done } } },
-        async (request) => {
-          await db
-            .delete(courseTeachers)
-            .where(
-              and(eq(courseTeachers.courseId, request.params.id), eq(courseTeachers.userId, request.params.userId)),
-            );
-          return { ok: true as const };
-        },
-      );
-
-      // --- Students of a course ---
+      // --- Students of a course: they log in to the app with their mobile number ---
       app.get(
         '/courses/:id/students',
         {
           schema: {
-            params: idParams,
+            params: id,
             response: {
               200: z.object({
                 items: z.array(
@@ -218,9 +296,9 @@ export const integrationRoutes: FastifyPluginAsyncZod<{
                     id: z.uuid(),
                     fullName: z.string().nullable(),
                     phone: z.string().nullable(),
-                    source: z.enum(['purchase', 'admin_assigned', 'lms_assigned']),
-                    startsAt: z.string(),
-                    expiresAt: z.string().nullable(),
+                    source: z.enum(['purchase', 'free', 'admin_assigned', 'lms_assigned']),
+                    startsAt: z.date(),
+                    expiresAt: z.date().nullable(),
                   }),
                 ),
               }),
@@ -228,25 +306,20 @@ export const integrationRoutes: FastifyPluginAsyncZod<{
           },
         },
         async (request) => {
-          const course = await getCourse(db, request.params.id);
-          const students = await listCourseStudents(db, course.id);
-          return {
-            items: students.map((s) => ({
-              ...s,
-              startsAt: s.startsAt.toISOString(),
-              expiresAt: s.expiresAt?.toISOString() ?? null,
-            })),
-          };
+          const course = await findCourse(db, request.params.id);
+          return { items: await courseStudents(db, course.id) };
         },
       );
 
-      // Creates missing logins and enrolls. One wrong number does not stop the others.
+      // One wrong number does not stop the others.
       app.post(
         '/courses/:id/students',
         {
           schema: {
-            params: idParams,
-            body: z.object({ students: z.array(personInput).min(1).max(50) }),
+            params: id,
+            body: z.object({
+              students: z.array(z.object({ phone: z.string().max(20), fullName })).min(1).max(50),
+            }),
             response: {
               200: z.object({
                 results: z.array(
@@ -262,18 +335,16 @@ export const integrationRoutes: FastifyPluginAsyncZod<{
           },
         },
         async (request) => {
-          const course = await getCourse(db, request.params.id);
+          const course = await findCourse(db, request.params.id);
           const { students } = request.body;
 
           const addOne = async (student: (typeof students)[number]) => {
             const { phone } = student;
             try {
-              const person = await ensurePerson(db, student, 'student', createPhoneUser);
-              const added = await enroll(db, course, person.id, request.integrationClient);
-              const result = added ? ('added' as const) : ('already_added' as const);
-              return { phone, id: person.id, result, message: null };
+              const given = await giveCourse(db, course, student, request.integrationClient, provisionAuthUser);
+              return { phone, id: given.id, result: given.added ? ('added' as const) : ('already_added' as const), message: null };
             } catch (err) {
-              if (!(err instanceof AppError)) request.log.error({ err }, 'Enrolling a student failed');
+              if (!(err instanceof AppError)) request.log.error({ err }, 'Giving a student the course failed');
               const message = err instanceof AppError ? err.message : 'Something went wrong. Please try again.';
               return { phone, id: null, result: 'failed' as const, message };
             }
@@ -290,9 +361,9 @@ export const integrationRoutes: FastifyPluginAsyncZod<{
 
       app.delete(
         '/courses/:id/students/:userId',
-        { schema: { params: courseUserParams, response: { 200: done } } },
+        { schema: { params: z.object({ id: z.uuid(), userId: z.uuid() }), response: ok } },
         async (request) => {
-          await revoke(db, request.params.id, request.params.userId);
+          await takeCourse(db, request.params.id, request.params.userId, request.integrationClient);
           return { ok: true as const };
         },
       );

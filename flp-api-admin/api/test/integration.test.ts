@@ -1,38 +1,37 @@
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDb } from '../src/db/client.js';
-import { enrollments, profiles } from '../src/db/schema/index.js';
-import { hashIntegrationKey } from '../src/lib/integration-keys.js';
+import { enrollments, profiles, teachers } from '../src/db/schema/index.js';
+import { hashIntegrationKey, parseIntegrationKeys } from '../src/lib/integration-keys.js';
+import { AppError } from '../src/lib/errors.js';
 import { createTestContext, type TestContext } from './helpers/app.js';
-import { createAuthUser, resetDb } from './setup/db.js';
-import { TEST_DATABASE_URL } from './setup/test-db-config.js';
+import { createAuthUser, createTestDb, resetDb } from './setup/db.js';
 
 const KEY = 'flpk_test';
-const ASHA = { phone: '+919876543210', fullName: 'Asha Verma' };
+const ASHA = { email: 'asha@example.com', fullName: 'Asha Verma', phone: '+919876543210' };
 const RAVI = { phone: '+919876543211', fullName: 'Ravi Singh' };
+const NEHA = { phone: '+919876543212', fullName: 'Neha Jain' };
 
 describe('/v1/integration', () => {
   let ctx: TestContext;
-  // Stands in for Supabase: creates the login the way auth.admin.createUser does.
-  const db = createDb(TEST_DATABASE_URL);
-  let rejectedPhone: string | null = null;
-  const createPhoneUser = vi.fn(async (phone: string) => {
-    if (phone === rejectedPhone) throw new Error('rate limited');
-    return { id: await createAuthUser(db, randomUUID(), phone.slice(1)) };
+  const db = createTestDb();
+  let rejected: string | null = null;
+  const provisionAuthUser = vi.fn(async ({ phone }: { phone?: string; email?: string }) => {
+    if (phone && phone === rejected) throw new AppError(502, 'UPSTREAM_ERROR', 'Could not create the account.');
+    return createAuthUser(db);
   });
 
   beforeAll(async () => {
     ctx = await createTestContext({
       integrationKeys: [{ name: 'lms', hash: hashIntegrationKey(KEY) }],
-      createPhoneUser,
+      provisionAuthUser,
     });
   });
 
   beforeEach(async () => {
     await resetDb(ctx.db);
-    createPhoneUser.mockClear();
-    rejectedPhone = null;
+    provisionAuthUser.mockClear();
+    rejected = null;
   });
 
   afterAll(async () => {
@@ -50,207 +49,152 @@ describe('/v1/integration', () => {
     return { status: res.statusCode, body: res.json() };
   }
 
-  const newCourse = async (extra: object = {}): Promise<string> =>
-    (await call('POST', '/courses', { title: 'NEET Biology', status: 'published', ...extra })).body.id;
-
-  async function appGet(userId: string, url: string) {
+  async function as(userId: string, url: string) {
     const token = await ctx.keys.signToken({ sub: userId });
     const res = await ctx.app.inject({ method: 'GET', url, headers: { authorization: `Bearer ${token}` } });
-    return { status: res.statusCode, body: res.json() };
+    return res.statusCode;
   }
 
-  describe('key', () => {
-    it('names the client for a valid key', async () => {
-      expect(await call('GET', '/ping')).toEqual({
-        status: 200,
-        body: { app: 'FLP Course App', client: 'lms', canCreateLogins: true },
-      });
-    });
+  const newCourse = async (extra: object = {}): Promise<string> =>
+    (await call('POST', '/courses', { title: 'NEET Biology', instructorName: 'FLP', status: 'published', ...extra })).body.id;
+  const give = async (course: string, ...students: object[]) =>
+    (await call('POST', `/courses/${course}/students`, { students })).body.results;
+  const profileOf = async (id: string) => (await ctx.db.select().from(teachers).where(eq(teachers.id, id)))[0]!.profileId!;
 
-    it('refuses a wrong key and a user token', async () => {
-      const userToken = await ctx.keys.signToken({ sub: await createAuthUser(ctx.db) });
-      expect((await call('GET', '/courses', undefined, 'nope')).status).toBe(401);
-      expect((await call('GET', '/courses', undefined, userToken)).body.error.code).toBe('INVALID_KEY');
-    });
+  it('needs a valid key and does not exist without one', async () => {
+    expect((await call('GET', '/ping')).body).toEqual({ app: 'FLP Course App', client: 'lms', canCreateLogins: true });
+    expect((await call('GET', '/courses', undefined, 'nope')).body.error.code).toBe('INVALID_KEY');
+    const userToken = await ctx.keys.signToken({ sub: await createAuthUser(ctx.db) });
+    expect((await call('GET', '/courses', undefined, userToken)).status).toBe(401);
 
-    it('refuses everything when no key is configured', async () => {
-      const off = await createTestContext();
-      const res = await off.app.inject({
-        method: 'GET',
-        url: '/v1/integration/ping',
-        headers: { authorization: `Bearer ${KEY}` },
-      });
-      await off.close();
-      expect(res.statusCode).toBe(401);
-    });
+    const off = await createTestContext();
+    const res = await off.app.inject({ method: 'GET', url: '/v1/integration/ping', headers: { authorization: `Bearer ${KEY}` } });
+    await off.close();
+    expect(res.statusCode).toBe(404);
   });
 
-  describe('teachers', () => {
-    it('creates a login and gives teacher access', async () => {
-      const { status, body } = await call('POST', '/teachers', ASHA);
-
-      expect(status).toBe(200);
-      expect(body).toMatchObject({ ...ASHA, role: 'teacher', status: 'active' });
-      expect((await appGet(body.id, '/v1/me')).body.role).toBe('teacher');
-    });
-
-    it('promotes an existing app user, keeping the name they entered', async () => {
-      const id = await createAuthUser(ctx.db, randomUUID(), ASHA.phone.slice(1));
-      await ctx.db.insert(profiles).values({ id, phone: ASHA.phone, fullName: 'Asha V' });
-
-      const { body } = await call('POST', '/teachers', ASHA);
-
-      expect(body).toMatchObject({ id, fullName: 'Asha V', role: 'teacher' });
-      expect(createPhoneUser).not.toHaveBeenCalled();
-    });
-
-    it('uses the login of someone who signed up but has no profile yet', async () => {
-      const id = await createAuthUser(ctx.db, randomUUID(), ASHA.phone.slice(1));
-
-      expect((await call('POST', '/teachers', ASHA)).body.id).toBe(id);
-      expect(createPhoneUser).not.toHaveBeenCalled();
-    });
-
-    it('creates one login when the same number arrives twice at once', async () => {
-      const [a, b] = await Promise.all([call('POST', '/teachers', ASHA), call('POST', '/teachers', ASHA)]);
-
-      expect([a.status, b.status]).toEqual([200, 200]);
-      expect(a.body.id).toBe(b.body.id);
-    });
-
-    it('never touches an admin', async () => {
-      const id = await createAuthUser(ctx.db, randomUUID(), ASHA.phone.slice(1));
-      await ctx.db.insert(profiles).values({ id, phone: ASHA.phone, role: 'admin' });
-
-      expect((await call('POST', '/teachers', ASHA)).body.error.code).toBe('IS_ADMIN');
-      expect((await call('DELETE', `/teachers/${id}`)).status).toBe(404);
-      const [profile] = await ctx.db.select().from(profiles).where(eq(profiles.id, id));
-      expect(profile?.role).toBe('admin');
-    });
-
-    it('removing access takes the courses away and leaves a student login', async () => {
-      const course = await newCourse();
-      const { id } = (await call('POST', '/teachers', ASHA)).body;
-      await call('PUT', `/courses/${course}/teachers/${id}`);
-      await call('POST', `/courses/${course}/students`, { students: [RAVI] });
-      expect((await appGet(id, '/v1/teaching/courses')).body.items).toMatchObject([{ id: course, studentsCount: 1 }]);
-
-      expect((await call('DELETE', `/teachers/${id}`)).status).toBe(200);
-
-      expect((await appGet(id, '/v1/me')).body.role).toBe('student');
-      expect((await appGet(id, '/v1/teaching/courses')).status).toBe(403);
-      expect((await call('GET', '/courses')).body.items[0].teachers).toEqual([]);
-    });
-
-    it('rejects a phone number without country code', async () => {
-      const { status, body } = await call('POST', '/teachers', { ...ASHA, phone: '9876543210' });
-      expect(status).toBe(400);
-      expect(body.error.message).toContain('+919876543210');
-    });
+  it('reads the configured keys', () => {
+    const hash = hashIntegrationKey(KEY).toString('hex');
+    expect(parseIntegrationKeys(`lms:${hash}, other:${hash}`).map((k) => k.name)).toEqual(['lms', 'other']);
+    expect(() => parseIntegrationKeys('lms:123')).toThrow();
   });
 
-  describe('courses', () => {
-    it('creates, lists and updates', async () => {
-      const id = await newCourse({ pricePaise: 49900 });
-      const other = await newCourse();
+  it('gives a teacher a login, takes it away, and gives it back', async () => {
+    const { status, body } = await call('POST', '/teachers', { ...ASHA, email: 'Asha@Example.com' });
+    expect(status).toBe(200);
+    expect(body).toMatchObject(ASHA);
+    const login = await profileOf(body.id);
+    expect(await as(login, '/v1/staff/me')).toBe(200);
 
-      const updated = await call('PATCH', `/courses/${id}`, { status: 'archived' });
-      expect(updated.body).toMatchObject({ title: 'NEET Biology', slug: 'neet-biology', pricePaise: 49900, status: 'archived' });
+    expect((await call('DELETE', `/teachers/${body.id}`)).status).toBe(200);
+    expect(await as(login, '/v1/staff/me')).toBe(403);
+    expect((await call('GET', '/teachers')).body.items).toEqual([]);
 
-      const { items } = (await call('GET', '/courses')).body;
-      expect(items.map((c: { id: string }) => c.id).sort()).toEqual([id, other].sort());
-      expect(new Set(items.map((c: { slug: string }) => c.slug)).size).toBe(2);
-    });
-
-    it('refuses bad input and unknown courses', async () => {
-      expect((await call('POST', '/courses', { title: 'x' })).status).toBe(400);
-      expect((await call('POST', '/courses', { title: 'Good title', pricePaise: -1 })).status).toBe(400);
-      expect((await call('PATCH', `/courses/${randomUUID()}`, { title: 'Good title' })).status).toBe(404);
-    });
-
-    it('counts students per course', async () => {
-      const first = await newCourse();
-      await newCourse({ title: 'Physics' });
-      await call('POST', `/courses/${first}/students`, { students: [ASHA, RAVI] });
-
-      const { items } = (await call('GET', '/courses')).body;
-      const counts = Object.fromEntries(items.map((c: { title: string; studentsCount: number }) => [c.title, c.studentsCount]));
-      expect(counts).toEqual({ 'NEET Biology': 2, Physics: 0 });
-    });
+    expect((await call('POST', '/teachers', ASHA)).body.id).toBe(body.id);
+    expect(await as(login, '/v1/staff/me')).toBe(200);
+    expect(provisionAuthUser).toHaveBeenCalledTimes(1);
   });
 
-  describe('students', () => {
-    it('creates logins, enrolls, and is safe to repeat', async () => {
-      const course = await newCourse();
+  it('keeps the profile of a teacher added in the admin panel', async () => {
+    await ctx.db.insert(teachers).values({ fullName: 'Dr Asha', email: 'Asha@example.com', phone: '+919000000000' });
+    expect((await call('POST', '/teachers', ASHA)).body).toMatchObject({ fullName: 'Dr Asha', phone: '+919000000000' });
+    expect(await ctx.db.select().from(teachers)).toHaveLength(1);
+  });
 
-      const first = (await call('POST', `/courses/${course}/students`, { students: [ASHA, RAVI] })).body.results;
-      const again = (await call('POST', `/courses/${course}/students`, { students: [ASHA] })).body.results;
+  it('creates, changes and lists courses with their teacher', async () => {
+    const id = await newCourse({ pricePaise: 49900, shortDescription: null });
+    const other = await newCourse();
+    const teacher = (await call('POST', '/teachers', ASHA)).body.id;
 
-      expect(first.map((r: { result: string }) => r.result)).toEqual(['added', 'added']);
-      expect(again).toMatchObject([{ id: first[0].id, result: 'already_added' }]);
-      expect((await appGet(first[0].id, '/v1/my/courses')).body.items).toMatchObject([{ id: course, expiresAt: null }]);
-      expect((await call('GET', `/courses/${course}/students`)).body.items.map((s: { fullName: string }) => s.fullName)).toEqual([
-        'Asha Verma',
-        'Ravi Singh',
-      ]);
-    });
+    expect((await call('PUT', `/courses/${id}/teacher`, { teacherId: teacher })).status).toBe(200);
+    // The teacher's name stays the one shown.
+    const changed = (await call('PATCH', `/courses/${id}`, { status: 'archived', description: null, instructorName: 'Other' })).body;
+    expect(changed).toMatchObject({ slug: 'neet-biology', pricePaise: 49900, status: 'archived', description: '', instructorName: 'Asha Verma' });
 
-    it('reports a failed student and still adds the others', async () => {
-      const course = await newCourse();
-      rejectedPhone = ASHA.phone;
+    const items = (await call('GET', '/courses')).body.items;
+    expect(items.find((c: { id: string }) => c.id === id)).toMatchObject({ teacher: { id: teacher, fullName: 'Asha Verma' }, studentsCount: 0 });
+    expect(items.find((c: { id: string }) => c.id === other)).toMatchObject({ teacher: null, slug: 'neet-biology-2' });
 
-      const { results } = (await call('POST', `/courses/${course}/students`, { students: [ASHA, RAVI] })).body;
+    await call('PUT', `/courses/${id}/teacher`, { teacherId: null });
+    expect((await call('GET', '/courses')).body.items.every((c: { teacher: unknown }) => c.teacher === null)).toBe(true);
+  });
 
-      expect(results[0]).toMatchObject({ phone: ASHA.phone, id: null, result: 'failed' });
-      expect(results[0].message).toContain('rate limited');
-      expect(results[1]).toMatchObject({ result: 'added' });
-    });
+  it('refuses bad input, unknown courses and inactive teachers', async () => {
+    const course = await newCourse();
+    const teacher = (await call('POST', '/teachers', ASHA)).body.id;
+    await call('DELETE', `/teachers/${teacher}`);
 
-    it('keeps teacher access when a teacher is enrolled as a student', async () => {
-      const course = await newCourse();
-      const { id } = (await call('POST', '/teachers', ASHA)).body;
+    expect((await call('POST', '/courses', { title: 'No teacher' })).status).toBe(400);
+    expect((await call('POST', '/courses', { title: 'x', instructorName: 'FLP' })).status).toBe(400);
+    expect((await call('PATCH', `/courses/${randomUUID()}`, { title: 'Good title' })).status).toBe(404);
+    expect((await call('PUT', `/courses/${course}/teacher`, { teacherId: teacher })).status).toBe(400);
+  });
 
-      await call('POST', `/courses/${course}/students`, { students: [ASHA] });
+  it('gives a course to students, safely repeatable', async () => {
+    const course = await newCourse();
+    const first = await give(course, RAVI, { ...NEHA, phone: '98765 43212' });
+    expect(first.map((r: { result: string }) => r.result)).toEqual(['added', 'added']);
+    expect(first[1].phone).toBe('98765 43212');
+    expect(await give(course, RAVI)).toMatchObject([{ id: first[0].id, result: 'already_added' }]);
 
-      expect((await appGet(id, '/v1/me')).body.role).toBe('teacher');
-      expect((await appGet(id, '/v1/my/courses')).body.items).toHaveLength(1);
-    });
+    const list = (await call('GET', `/courses/${course}/students`)).body.items;
+    expect(list).toMatchObject([{ ...NEHA, source: 'lms_assigned' }, { ...RAVI, source: 'lms_assigned', expiresAt: null }]);
+    expect((await call('GET', '/courses')).body.items[0].studentsCount).toBe(2);
+    expect(await as(first[0].id, '/v1/my/courses')).toBe(200);
+  });
 
-    it('hides a course from the student while it is a draft', async () => {
-      const course = await newCourse({ status: 'draft' });
-      const { results } = (await call('POST', `/courses/${course}/students`, { students: [ASHA] })).body;
-      expect((await appGet(results[0].id, '/v1/my/courses')).body.items).toEqual([]);
+  it('creates one account when a number arrives twice at once', async () => {
+    const course = await newCourse();
+    const [a, b] = await Promise.all([give(course, RAVI), give(course, RAVI)]);
+    expect(a[0].id).toBe(b[0].id);
+    expect([a[0].result, b[0].result].sort()).toEqual(['added', 'already_added']);
+  });
 
-      await call('PATCH', `/courses/${course}`, { status: 'published' });
-      expect((await appGet(results[0].id, '/v1/my/courses')).body.items).toHaveLength(1);
-    });
+  it('reports who could not be added and still adds the others', async () => {
+    const course = await newCourse();
+    const staff = await createAuthUser(ctx.db);
+    await ctx.db.insert(profiles).values({ id: staff, phone: '+919000000001', role: 'admin' });
+    const blocked = await createAuthUser(ctx.db);
+    await ctx.db.insert(profiles).values({ id: blocked, phone: '+919000000002', status: 'blocked' });
+    rejected = NEHA.phone;
 
-    it('ends access after the validity period, and can give it again', async () => {
-      const course = await newCourse({ validityDays: 30 });
-      const { results } = (await call('POST', `/courses/${course}/students`, { students: [ASHA] })).body;
-      const { id } = results[0];
-      const expiresAt = new Date((await appGet(id, '/v1/my/courses')).body.items[0].expiresAt).getTime();
-      expect(Math.round((expiresAt - Date.now()) / 86_400_000)).toBe(30);
+    const results = await give(
+      course,
+      { phone: '+919000000001', fullName: 'Admin' },
+      { phone: '+919000000002', fullName: 'Blocked' },
+      { phone: '+14155550123', fullName: 'Abroad' },
+      NEHA,
+      RAVI,
+    );
+    expect(results.map((r: { result: string }) => r.result)).toEqual(['failed', 'failed', 'failed', 'failed', 'added']);
+    expect(results.slice(0, 4).every((r: { message: string }) => r.message)).toBe(true);
+  });
 
-      await ctx.db.update(enrollments).set({ expiresAt: sql`now() - interval '1 day'` });
-      expect((await appGet(id, '/v1/my/courses')).body.items).toEqual([]);
+  it('only takes back what it gave itself', async () => {
+    const course = await newCourse({ validityDays: 30 });
+    const [ravi] = await give(course, RAVI);
+    const neha = await createAuthUser(ctx.db);
+    await ctx.db.insert(profiles).values({ id: neha, phone: NEHA.phone, fullName: NEHA.fullName });
+    const [bought] = await ctx.db.insert(enrollments).values({ userId: neha, courseId: course, source: 'purchase' }).returning();
 
-      const again = (await call('POST', `/courses/${course}/students`, { students: [ASHA] })).body.results;
-      expect(again[0].result).toBe('added');
-      expect((await appGet(id, '/v1/my/courses')).body.items).toHaveLength(1);
-    });
+    expect(await give(course, NEHA)).toMatchObject([{ result: 'already_added' }]);
+    expect((await call('DELETE', `/courses/${course}/students/${neha}`)).body.error.code).toBe('NOT_ASSIGNED_HERE');
+    await ctx.db.update(enrollments).set({ source: 'admin_assigned' }).where(eq(enrollments.id, bought!.id));
+    expect((await call('DELETE', `/courses/${course}/students/${neha}`)).body.error.code).toBe('NOT_ASSIGNED_HERE');
 
-    it('removes access it gave, but never a purchase', async () => {
-      const course = await newCourse();
-      const { results } = (await call('POST', `/courses/${course}/students`, { students: [ASHA, RAVI] })).body;
-      const [asha, ravi] = results.map((r: { id: string }) => r.id);
-      await ctx.db.update(enrollments).set({ source: 'purchase' }).where(eq(enrollments.userId, ravi));
+    expect((await call('DELETE', `/courses/${course}/students/${ravi.id}`)).status).toBe(200);
+    expect((await call('DELETE', `/courses/${course}/students/${ravi.id}`)).body.error.code).toBe('NOT_ENROLLED');
+    expect((await call('GET', `/courses/${course}/students`)).body.items.map((s: { id: string }) => s.id)).toEqual([neha]);
+  });
 
-      expect((await call('DELETE', `/courses/${course}/students/${asha}`)).status).toBe(200);
-      expect((await call('DELETE', `/courses/${course}/students/${asha}`)).status).toBe(404);
-      expect((await call('DELETE', `/courses/${course}/students/${ravi}`)).body.error.code).toBe('NOT_ASSIGNED_HERE');
-      expect((await appGet(asha, '/v1/my/courses')).body.items).toEqual([]);
-      expect((await appGet(ravi, '/v1/my/courses')).body.items).toHaveLength(1);
-    });
+  it('ends access after the validity period and can give it again', async () => {
+    const course = await newCourse({ validityDays: 30 });
+    const [ravi] = await give(course, RAVI);
+    const [row] = await ctx.db.select().from(enrollments).where(eq(enrollments.userId, ravi.id));
+    expect(Math.round((row!.expiresAt!.getTime() - Date.now()) / 86_400_000)).toBe(30);
+
+    await ctx.db.update(enrollments).set({ expiresAt: sql`now() - interval '1 day'` });
+    expect((await call('GET', `/courses/${course}/students`)).body.items).toEqual([]);
+    expect(await give(course, RAVI)).toMatchObject([{ result: 'added' }]);
   });
 });

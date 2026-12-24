@@ -9,7 +9,8 @@ function read(name: 'API_URL' | 'SUPABASE_URL' | 'SUPABASE_ANON_KEY'): string {
 }
 
 export const env = {
-  apiUrl: read('API_URL'),
+  // Without a trailing "/", so paths like "/v1/me" join with one slash.
+  apiUrl: read('API_URL').replace(/\/+$/, ''),
   supabaseUrl: read('SUPABASE_URL'),
   supabaseAnonKey: read('SUPABASE_ANON_KEY'),
 };

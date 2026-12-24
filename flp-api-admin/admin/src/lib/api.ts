@@ -1,4 +1,4 @@
-import { supabase } from '@/lib/supabase'
+import { getAccessToken } from '@/lib/auth-token'
 
 export interface ProfileDto {
   id: string
@@ -22,14 +22,16 @@ export class ApiError extends Error {
 }
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const { data } = await supabase.auth.getSession()
+  const token = await getAccessToken()
   const headers = new Headers(init.headers)
-  if (data.session) headers.set('Authorization', `Bearer ${data.session.access_token}`)
+  if (token) headers.set('Authorization', `Bearer ${token}`)
   if (typeof init.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
 
-  const res = await fetch(`${import.meta.env.VITE_API_URL}${path}`, { ...init, headers })
+  // A trailing "/" on the setting would make "//v1/…", which the API doesn't know.
+  const base = import.meta.env.VITE_API_URL.replace(/\/+$/, '')
+  const res = await fetch(`${base}${path}`, { ...init, headers })
 
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as {
@@ -43,4 +45,31 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   }
   if (res.status === 204) return undefined as T
   return (await res.json()) as T
+}
+
+// Downloads a file the API sends (e.g. a CSV report) with the login attached, and saves it under
+// the name the API gives.
+export async function apiDownload(path: string, fallbackName: string): Promise<void> {
+  const token = await getAccessToken()
+  const headers = new Headers()
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+  const base = import.meta.env.VITE_API_URL.replace(/\/+$/, '')
+  const res = await fetch(`${base}${path}`, { headers })
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null
+    throw new ApiError(res.status, body?.error?.code ?? 'HTTP_ERROR', body?.error?.message ?? `Download failed (${res.status})`)
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? fallbackName
+  const url = URL.createObjectURL(await res.blob())
+  try {
+    const link = document.createElement('a')
+    link.href = url
+    link.download = name
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+  } finally {
+    // Give the browser a moment to start the download before freeing the file.
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  }
 }
