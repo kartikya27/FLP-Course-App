@@ -34,6 +34,17 @@ export async function logIn(email: string, password: string) {
   useSession.getState().setToken(data.access_token);
 }
 
+/** @returns the number the code was sent to, as the server writes it */
+export async function sendCode(phone: string): Promise<string> {
+  const { data } = await send<{ phone: string }>('POST', '/login/code', { phone }, null);
+  return data.phone;
+}
+
+export async function logInWithCode(phone: string, code: string) {
+  const { data } = await send<{ access_token: string }>('POST', '/login/code/check', { phone, code }, null);
+  useSession.getState().setToken(data.access_token);
+}
+
 export function logOut() {
   const { token, end } = useSession.getState();
   // Also blocks the token, if the server can be reached.
@@ -107,7 +118,8 @@ function problem(answer: any, status: number): string {
   const first = answer?.errors && Object.values<string[]>(answer.errors)[0]?.[0];
 
   if (first) return first;
-  if (status === 429) return 'Too many tries. Please wait a minute.';
+  // With a code the server says itself how long to wait.
+  if (status === 429 && !answer?.code) return 'Too many tries. Please wait a minute.';
   if (status >= 500) return 'The server has a problem. Please try again later.';
   return answer?.message || 'Something went wrong. Please try again.';
 }

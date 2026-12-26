@@ -43,11 +43,14 @@ export function ProfileScreen() {
   );
 }
 
+// "+91 98765 43210" and "9876543210" are the same number.
+const digits = (phone: string) => phone.replace(/\D/g, '').slice(-10);
+
 function Form({ saved }: { saved: Profile }) {
   const send = useSend<Profile>('PUT', 'me', 'check-ins');
   const [email, setEmail] = useState(saved.email);
   const [values, setValues] = useState({ name: saved.name, phone: saved.phone ?? '', address: saved.address ?? '' });
-  const [current, setCurrent] = useState({ email: saved.email, password: '' });
+  const [current, setCurrent] = useState({ email: saved.email, phone: saved.phone ?? '', password: '' });
   const [changed, setChanged] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -55,17 +58,18 @@ function Form({ saved }: { saved: Profile }) {
     setValues({ ...values, ...change });
     setChanged(true);
   };
-  // The email is the login, so changing it needs the password.
-  const newEmail = email.trim().toLowerCase() !== current.email.toLowerCase();
+  // Both can be used to log in, so changing one needs the password.
+  const newLogin =
+    email.trim().toLowerCase() !== current.email.toLowerCase() || digits(values.phone) !== digits(current.phone);
 
   const save = async () => {
     setProblem(null);
     try {
       const answer = await send.mutateAsync({
         path: '/me/profile',
-        body: { ...values, email: email.trim(), current_password: newEmail ? current.password : null },
+        body: { ...values, email: email.trim(), current_password: newLogin ? current.password : null },
       });
-      setCurrent({ email: answer.data.email, password: '' });
+      setCurrent({ email: answer.data.email, phone: answer.data.phone ?? '', password: '' });
       setChanged(false);
       toast(answer.message ?? 'Saved');
     } catch (error) {
@@ -78,6 +82,7 @@ function Form({ saved }: { saved: Profile }) {
       <TextField label="Name" value={values.name} onChangeText={name => set({ name })} autoComplete="name" />
       <TextField
         label="Mobile number"
+        hint="For WhatsApp messages, and to log in with a WhatsApp code."
         value={values.phone}
         onChangeText={phone => set({ phone })}
         keyboardType="phone-pad"
@@ -95,10 +100,10 @@ function Form({ saved }: { saved: Profile }) {
         autoCapitalize="none"
         autoCorrect={false}
       />
-      {newEmail ? (
+      {newLogin ? (
         <TextField
           label="Current password"
-          hint="Needed to change your email."
+          hint="Needed to change your email or mobile number, because you can log in with them."
           value={current.password}
           onChangeText={password => setCurrent({ ...current, password })}
           secureTextEntry

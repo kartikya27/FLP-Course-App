@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, userEvent } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { focusManager } from '@tanstack/react-query';
 import { Alert, NativeModules, PermissionsAndroid } from 'react-native';
 import App from '../src/App';
@@ -27,8 +27,12 @@ beforeEach(async () => {
   useSession.setState({ status: 'loading', token: null, notice: null });
 });
 
-// Also empties what the app has loaded
-afterEach(() => act(async () => useSession.getState().end()));
+// Logging out empties what the app has loaded, but only while it is still on the screen. So this comes
+// before cleanup(), which jest.setup.js therefore keeps from running by itself.
+afterEach(async () => {
+  await act(async () => useSession.getState().end());
+  await cleanup();
+});
 
 const loggedIn = () => useSession.getState().setToken('t');
 
@@ -51,6 +55,67 @@ test('staff log in, and only get their attendance and profile', async () => {
   expect(server.calls[0].body).toEqual({ email: 'asha@alpha.in', password: 'secret' });
   expect(screen.queryByText('Check-ins')).toBeNull();
   expect(screen.queryByText('Settings')).toBeNull();
+});
+
+test('staff log in with a code sent on WhatsApp', async () => {
+  useSession.getState().end();
+  const server = fakeServer({
+    'POST /login/code': ({ body }) =>
+      body.phone === '1'
+        ? { status: 429, body: { code: 'TOO_MANY_CODES', message: 'Too many codes. Try again in an hour.' } }
+        : { body: { data: { phone: '+919876500001' } } },
+    'POST /login/code/check': ({ body }) =>
+      body.code === '123456'
+        ? { body: { data: { access_token: 't' } } }
+        : { status: 422, body: { code: 'WRONG_CODE', message: 'The code is wrong.' } },
+    'GET /me': () => ({ body: { data: me() } }),
+    'GET /me/attendance': () => ({ body: { data: attendance() } }),
+  });
+  await open();
+  await fireEvent.press(await screen.findByRole('tab', { name: 'WhatsApp code' }));
+
+  const send = async (phone: string) => {
+    await fireEvent.changeText(screen.getByLabelText('Mobile number'), phone);
+    await fireEvent.press(screen.getByRole('button', { name: 'Send code on WhatsApp' }));
+  };
+  await send('1');
+  expect(await screen.findByText(/Try again in an hour/)).toBeOnTheScreen();
+  await send('98765 00001');
+
+  await fireEvent.changeText(await screen.findByLabelText('Code'), '111111');
+  expect(await screen.findByText('The code is wrong.')).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: /Send again in/ })).toBeDisabled();
+
+  // As it is pasted; the last digit already logs in.
+  await fireEvent.changeText(screen.getByLabelText('Code'), '123 456');
+  expect(await screen.findByRole('button', { name: 'Mark attendance' })).toBeOnTheScreen();
+  expect(server.calls.find(c => c.key === 'POST /login/code/check' && c.body.code === '123456')?.body.phone).toBe(
+    '+919876500001',
+  );
+});
+
+test('a new mobile number needs the password, the same one written differently does not', async () => {
+  loggedIn();
+  const server = fakeServer({
+    'GET /me': () => ({ body: { data: me() } }),
+    'GET /me/attendance': () => ({ body: { data: attendance() } }),
+    'GET /me/profile': () => ({ body: { data: { ...profile.body.data, phone: '9876500001' } } }),
+    'PUT /me/profile': ({ body }) => ({ body: { message: 'Saved.', data: { ...profile.body.data, ...body } } }),
+  });
+  await open();
+  await fireEvent.press(await screen.findByText('Profile'));
+
+  await fireEvent.changeText(await screen.findByLabelText('Mobile number'), '+91 98765 00001');
+  expect(screen.queryByLabelText('Current password')).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText('Mobile number'), '9876500002');
+  await fireEvent.changeText(screen.getByLabelText('Current password'), 'secret');
+  await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+
+  await waitFor(() => expect(screen.queryByLabelText('Current password')).toBeNull());
+  expect(server.calls.find(c => c.key.startsWith('PUT'))?.body).toMatchObject({
+    phone: '9876500002',
+    current_password: 'secret',
+  });
 });
 
 test('marking sends the position of the phone', async () => {
