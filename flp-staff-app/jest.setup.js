@@ -1,3 +1,6 @@
+// app.test.tsx clears up itself, in the right order.
+process.env.RNTL_SKIP_AUTO_CLEANUP = 'true';
+
 /* eslint-env jest */
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 

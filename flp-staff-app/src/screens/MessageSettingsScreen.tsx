@@ -47,6 +47,7 @@ const EMAIL_FIELDS: Field[] = [
 const TEMPLATE_FIELDS: Field[] = [
   { key: 'attendance_template', label: 'Template: attendance marked' },
   { key: 'reminder_template', label: 'Template: attendance reminder' },
+  { key: 'login_code_template', label: 'Template: login code', hint: 'Empty: staff cannot log in with WhatsApp.' },
 ];
 
 const WHATSAPP_FIELDS: Record<string, Field[]> = {
@@ -88,6 +89,8 @@ function initial(kind: Kind, all: Channels): Values {
           language: 'en',
           attendance_template: 'staff_attendance',
           reminder_template: 'attendance_reminder',
+          // An account that was saved before login codes existed has no such template yet.
+          login_code_template: all.whatsapp ? '' : 'login_code',
         };
   const saved = Object.entries(all[kind]?.config ?? {}).map(([key, value]) => [key, String(value ?? '')]);
 
@@ -160,7 +163,7 @@ function Account({ kind, all, onChanged }: { kind: Kind; all: Channels; onChange
       hint={
         isEmail
           ? 'New staff and teachers get their login and first password from this address.'
-          : 'Tells the admin when staff mark their attendance, and reminds staff who have not.'
+          : 'Tells the admin when staff mark their attendance, reminds staff who have not, and sends login codes.'
       }
     >
       <Chips
@@ -217,8 +220,7 @@ function Account({ kind, all, onChanged }: { kind: Kind; all: Channels; onChange
         />
       ) : (
         <Text style={styles.hint}>
-          The two template texts to send to WhatsApp for approval are in the web panel under Settings → Email &
-          WhatsApp.
+          What to send to WhatsApp for approval is in the web panel under Settings → Email & WhatsApp.
         </Text>
       )}
       <SwitchRow
@@ -257,6 +259,12 @@ function Account({ kind, all, onChanged }: { kind: Kind; all: Channels; onChange
                 variant="secondary"
                 disabled={test.isPending}
                 onPress={() => sendTest('reminder')}
+              />
+              <Button
+                title="Test: login code"
+                variant="secondary"
+                disabled={test.isPending}
+                onPress={() => sendTest('login_code')}
               />
             </>
           )}

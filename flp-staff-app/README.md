@@ -3,7 +3,7 @@
 Android app for the teachers, staff and admins of the schools and coachings in the FLP LMS
 (`FLP-LMS-API`). React Native CLI 0.88, like the student app next to it.
 
-- **Staff**: log in with email and password, mark attendance and check out at the office, see their
+- **Staff**: log in with email and password or with a code sent on WhatsApp, mark attendance and check out at the office, see their
   history, edit their profile, change their password.
 - **Admins**: check who marked attendance and from where, confirm it or mark it as fake; change the
   attendance settings and the email and WhatsApp accounts.
